@@ -1,0 +1,68 @@
+{
+  "manifest_version": 3,
+  "name": "Sports Screenshot Extension",
+  "icons": {
+    "16": "icons/logo16.png",
+    "32": "icons/logo32.png",
+    "48": "icons/logo48.png",
+    "128": "icons/logo128.png"
+  },
+  "version": "1.0",
+  "host_permissions": [
+    "https://*/*",
+    "http://*/*",
+    "<all_urls>"
+  ],
+  "permissions": [
+    "webRequest",
+    "tabs",
+    "activeTab",
+    "cookies",
+    "downloads",
+    "downloads.open",
+    "scripting",
+    "storage",
+    "unlimitedStorage",
+    "webNavigation",
+    "desktopCapture", "tabCapture"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+  "default_icon": {
+     "16": "icons/logo16.png",
+    "32": "icons/logo32.png",
+    "48": "icons/logo48.png",
+    "128": "icons/logo128.png"
+  },
+  "default_popup": "popup.html"
+},
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; img-src 'self' data:; connect-src *"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "icons/logo128.png"
+       
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ]
+}

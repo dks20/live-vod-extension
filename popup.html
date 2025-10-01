@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Screenshot Capture</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+
+<body>
+  <div class="container"
+    style="width: 40rem; background: white; border-radius: 2px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); padding: 5px 10px;">
+
+    <!-- Header -->
+    <div
+      style="display: flex; align-items: center; justify-content: space-between; border-radius: 10px; background-color: #e7ebe8; padding: 8px; border-bottom: 2px solid #e9ecef; margin-bottom: 5px;">
+      <div style="display: flex; align-items: center;">
+        <img src="icons/ipHouseLogo.png" height="20" width="90" />
+        <div style="color: #0d244b; margin-left: 10px; font-size: 1.1rem; font-weight: bold; margin-top: 6px;">
+          Discovery & Screenshot Capture Tool
+        </div>
+      </div>
+      
+    </div>
+
+    <!-- Error & Loading Messages -->
+    <div id="error-container" class="alert alert-danger" style="display: none; ">
+      <div id="error-div" class="error-content"></div>
+      <button id="error-close-btn" class="error-close-btn">
+        <img src="icons/close.png" alt="Close">
+      </button>
+    </div>
+    <div id="loading-container" class="alert alert-primary" style="display: none; ">
+      <div id="loading-div"></div>
+    </div>
+    <!-- PART 1: Error, Loading & URLs (can be hidden) -->
+    <div id="part1" style="display: none;">
+
+      <!-- Get URLs Button -->
+      <div style="margin-bottom: 10px;">
+        <button id="getUrlsBtn" class="btn btn-primary">Get URLs</button>
+      </div>
+
+      <!-- Infringing URL -->
+      <div id="infringingUrlContainer" style="display: none; margin-top: 10px; position: relative;">
+        <button id="clearCurrentUrlBtn">Clear Url</button>
+        <label for="currentInfringingUrlInput" style="font-weight:bold; display:block; margin-bottom:4px;">Linking
+          URL<span style="color: red; margin-left: 2px;">*</span></label>
+        <div style="display: flex; align-items: center;">
+          <input type="text" id="currentInfringingUrlInput" value="Loading..." readonly
+            style="flex: 1; padding: 6px; font-size: 12px; border: 1px solid #ccc; border-radius: 4px; background: #f9f9f9;">
+        </div>
+      </div>
+
+      <!-- Source URL -->
+      <div id="sourceUrlContainer" style="display: none; margin-top: 10px;">
+        <label for="currentSourceUrlInput" style="font-weight:bold; display:block; margin-bottom:4px;">Host URL<span
+            style="color: red; margin-left: 2px;">*</span></label>
+        <div style="display: flex; align-items: center;">
+          <select id="currentSourceUrlInput" style="flex: 1; padding: 6px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; background: #f9f9f9; display: none;">
+            <!-- Options will be populated dynamically -->
+          </select>
+          <input type="text" id="currentSourceUrlInputSingle" style="flex: 1; padding: 6px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; background: #f9f9f9; display: none;" readonly>
+          <button id="editSourceUrlBtn" class="btn btn-sm btn-secondary"
+            style="margin-left: 8px; padding: 6px 10px; font-size: 13px; display:none; background: #13356e; color: #fff; transition: all 0.2s ease;">Edit</button>
+        </div>
+      </div>
+
+      <!-- M3U8 URL -->
+      <div id="m3u8UrlContainer" style="display: none; margin-top: 10px; margin-bottom: 8px;">
+        <label for="currentM3u8UrlInput" style="font-weight:bold; display:block; margin-bottom:4px;">CDN / M3u8 URL</label>
+        <div style="display: flex; align-items: center;">
+          <textarea id="currentM3u8UrlInput" rows="2" readonly
+            style="flex: 1; padding: 6px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; background: #f9f9f9; resize: vertical;">Loading...</textarea>
+          <button id="editM3u8UrlBtn" class="btn btn-sm btn-secondary"
+            style="margin-left: 8px;  padding: 6px 10px; font-size: 13px; display:none; background: #13356e; color: #fff; transition: all 0.2s ease;">Edit</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- line -->
+    <div class="line" style=" height: 1px;  width: 100%; background-color: #0d244b;"></div>
+
+    <!-- PART 2: Dropdowns, Text Fields, Screenshot & Save -->
+    <div id="part2" style="display: none; margin-top: 0px;">
+      <!-- Buttons Top Right -->
+      <div style="display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 10px; margin-top: 2px;">
+        <button id="markDefaultBtn"
+          style="display:none; background:#17672a; color:white; padding:1px 8px; border:none; border-radius:4px; cursor:pointer; font-size:0.85rem; opacity:1; font-weight: 600;">
+          ✅ Mark Default
+        </button>
+        <button id="deleteDefaultBtn"
+          style="display:none; background:#ac0011; color:white; padding:1px 8px; border:none; border-radius:4px; cursor:pointer; font-size:0.85rem; opacity:1; font-weight: 600">
+          ❌ Delete Default
+        </button>
+      </div>
+
+
+      <!-- Dropdown Grid -->
+      <div class="dropdown-grid">
+        <!-- Client -->
+        <div class="input-group">
+          <div class="dropdown-container" data-dropdown="client">
+            <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
+            <label class="user-label">Select Client<span style="color: red; margin-left: 2px;">*</span></label>
+            <div class="dropdown-caret"></div>
+            <div class="dropdown-content">
+              <div class="search-container"><input type="text" class="search-box" placeholder="Search clients..."></div>
+              <div class="dropdown-items"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Asset -->
+        <div class="input-group">
+          <div class="dropdown-container" data-dropdown="asset">
+            <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
+            <label class="user-label">Select Asset<span style="color: red; margin-left: 2px;">*</span></label>
+            <div class="dropdown-caret"></div>
+            <div class="dropdown-content">
+              <div class="search-container"><input type="text" class="search-box" placeholder="Search assets..."></div>
+              <div class="dropdown-items"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TV Channel -->
+        <div class="input-group">
+          <div class="dropdown-container" data-dropdown="Tv_Channels">
+            <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
+            <label class="user-label">TV Channel Name<span style="color: red; margin-left: 2px;">*</span></label>
+            <div class="dropdown-caret"></div>
+            <div class="dropdown-content">
+              <div class="search-container"><input type="text" class="search-box" placeholder="Search channels...">
+              </div>
+              <div class="dropdown-items"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Country -->
+        <div class="input-group">
+          <div class="dropdown-container" data-dropdown="country">
+            <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
+            <label class="user-label">Select Country<span style="color: red; margin-left: 2px;">*</span></label>
+            <div class="dropdown-caret"></div>
+            <div class="dropdown-content">
+              <div class="search-container"><input type="text" class="search-box" placeholder="Search countries...">
+              </div>
+              <div class="dropdown-items"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Search Engine (Fixed) -->
+        <div class="input-group" style="background: #f0f8f0; border-color: #28a745; cursor:not-allowed;">
+          <input required type="text" class="input" 
+                value="Website" 
+                readonly 
+                style="background-color: #DEDFE4; color: #000000; cursor:not-allowed;   font-size: 1rem;"
+                data-selected-id="1"
+                >
+          <label class="user-label" style=" color: #28a745; font-size: 0.77rem;">Search Engine<span style="color: red; margin-left: 2px;">*</span></label>
+        </div>
+
+        <!-- Infringement Type -->
+        <div class="input-group">
+          <div class="dropdown-container" data-dropdown="infringement">
+            <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
+            <label class="user-label">Select Infringement Type<span
+                style="color: red; margin-left: 2px;">*</span></label>
+            <div class="dropdown-caret"></div>
+            <div class="dropdown-content">
+              <div class="search-container"><input type="text" class="search-box" placeholder="Search infringement...">
+              </div>
+              <div class="dropdown-items"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Language -->
+        <div class="input-group">
+          <div class="dropdown-container" data-dropdown="language">
+            <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
+            <label class="user-label">Select Audio Language<span style="color: red; margin-left: 2px;">*</span></label>
+            <div class="dropdown-caret"></div>
+            <div class="dropdown-content">
+              <div class="search-container"><input type="text" class="search-box" placeholder="Search languages...">
+              </div>
+              <div class="dropdown-items"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Client Share -->
+        <div class="input-group">
+          <div class="dropdown-container" data-dropdown="clientShare">
+            <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
+            <label class="user-label">Client Share<span style="color: red; margin-left: 2px;">*</span></label>
+            <div class="dropdown-caret"></div>
+            <div class="dropdown-content">
+              <div class="search-container"><input type="text" class="search-box" placeholder="Search Yes/No..."></div>
+              <div class="dropdown-items"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Text Fields -->
+      
+      <div class="input-group text-field" style="margin-top: 12px;">
+        <input id="websiteLanguage" class="input text-input"  />
+        <label class="user-label">Website Language</label>
+      </div>
+
+      <div class="input-group text-field" style="margin-top: 12px; position: relative;">
+        <textarea id="keywordInput" class="input text-input" rows="1"></textarea>
+        <label class="user-label">Keyword <span style="color: red; margin-right: 4px;">*</span><span class="word-limit">(0 / 50 words)</span></label>
+        <button id="keywordDefaultBtn" 
+          style="position: absolute; top: 6px; right: 7px; background: #17672a; color: white; padding: 2px 6px; border: none; border-radius: 3px; cursor: pointer; font-size: 0.7rem; font-weight: 600; display: none;">
+          ✅ Mark Default
+        </button>
+      </div>
+
+      <div class="input-group text-field" style="margin-top: 12px;">
+        <textarea id="noteInput" class="input text-input" rows="2"></textarea>
+        <label class="user-label">Note <span class="word-limit">(0 / 50 words)</span></label>
+      </div>
+
+      <div class="input-group text-field" style="margin-top: 12px; position: relative;">
+        <input id="ddlInput1" class="input text-input"  />
+        <label for="ddlInput1" class="user-label">DDL Index 1</label>
+        <button id="ddlDomainBtn" 
+          style="position: absolute; top: 6px; right: 7px; background: #1a73e8; color: white; padding: 2px 6px; border: none; border-radius: 3px; cursor: pointer; font-size: 0.7rem; font-weight: 600; display: none;">
+          🌐 Extract Domain
+        </button>
+      </div>
+
+      <div class="input-group text-field" style="margin-top: 12px;">
+        <input id="ddlInput2" class="input text-input" type="url" />
+        <label class="user-label">DDL Index 2</label>
+      </div>
+
+      <div class="input-group text-field" style="margin-top: 12px;">
+        <input id="ddlInput3" class="input text-input" type="url" />
+        <label class="user-label">DDL Index 3</label>
+      </div>
+
+      <!-- Screenshot -->
+      <h3 style="margin-top:20px;">Current Tab Screenshot</h3>
+      <img id="screenshotPreview" style="max-width:100%; display:none;" />
+
+      <!-- Save Button -->
+      <div style="margin-top: 20px; border-top: 1px solid #e9ecef; padding-top: 12px;">
+        <button class="btn btn-primary" id="sendToMediaScan" style="width: 100%;">Send To Mediascan</button>
+      </div>
+    </div>
+
+  </div>
+
+
+  <!-- Main application - ES6 Modules -->
+  <script type="module" src="popup.js"></script>
+</body>
+
+</html>
+
+
+
+
+
+
+
+<!-- AWS_ACCESS_KEY_ID=YOUR_ACCESS_KEY
+AWS_SECRET_ACCESS_KEY=YOUR_SECRET_KEY
+AWS_DEFAULT_REGION=us-east-1 -->

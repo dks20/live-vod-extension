@@ -1,0 +1,495 @@
+/**
+ * Dropdown System Module - Simplified
+ * 
+ * Handles all dropdown functionality including:
+ * - Loading data from API
+ * - Managing user selections
+ * - Saving/loading defaults
+ * - Client-specific validation (Nagra clients)
+ */
+
+import { DROPDOWN_TYPES, ELEMENT_IDS, CSS_CLASSES, SUCCESS_MESSAGES } from '../config.js';
+import { displaySuccessMessage } from '../utils/ui.js';
+import { saveDropdownDefaults, loadDropdownDefaults, deleteDropdownDefaults,checkIsNagraClient } from '../utils/storage.js';
+import { fetchAssets } from '../../api.js';
+
+// Store dropdown container states (open/closed, selected values)
+const dropdownStates = {};
+
+// Store selected IDs for each dropdown type
+// Used to track what user has selected and for saving defaults
+const selectedValues = {
+  client: null,        // Selected client ID
+  asset: null,         // Selected asset ID  
+  Tv_Channels: null,   // Selected TV channel ID
+  country: null,       // Selected country ID
+  language: null,      // Selected language ID
+  infringement: null,  // Selected infringement type ID
+  clientShare: null    // Selected client share (yes/no)
+};
+
+/**
+ * Load dropdown data into all dropdowns
+ * Called when API data is received to populate all dropdown options
+ */
+export function loadDropdownData(data) {
+  console.log("Loading dropdown data...");
+
+  // Populate each dropdown with its corresponding data
+  // Uses 'id' as value and 'name' as display text
+  populateDropdown(DROPDOWN_TYPES.CLIENT, data.clients || [], 'id', 'name');
+  populateDropdown(DROPDOWN_TYPES.TV_CHANNELS, data.channels || [], 'id', 'name');
+  populateDropdown(DROPDOWN_TYPES.COUNTRY, data.countries || [], 'id', 'name');
+  populateDropdown(DROPDOWN_TYPES.INFRINGEMENT, data.infringementtypes || [], 'id', 'name');
+  populateDropdown(DROPDOWN_TYPES.LANGUAGE, data.languages || [], 'id', 'name');
+  
+  // Client share is hardcoded as it's just Yes/No
+  populateDropdown(DROPDOWN_TYPES.CLIENT_SHARE, [
+    { id: 'yes', name: 'Yes' }, 
+    { id: 'no', name: 'No' }
+  ], 'id', 'name');
+}
+
+/**
+ * Initialize all dropdowns on the page
+ * Sets up event listeners and initial state for each dropdown container
+ */
+export function initializeAllDropdowns() {
+  console.log("Initializing all dropdowns...");
+  
+  // Find all dropdown containers and initialize each one
+  document.querySelectorAll(".dropdown-container").forEach(container => {
+    const type = container.dataset.dropdown; // Get dropdown type from HTML data attribute
+    initializeDropdownContainer(container, type);
+    console.log(`Initialized ${type} dropdown`);
+  });
+}
+
+/**
+ * Initialize individual dropdown container with event listeners
+ */
+function initializeDropdownContainer(container, type) {
+  const input = container.querySelector('.dropdown-input');
+  const content = container.querySelector('.dropdown-content');
+  const searchBox = container.querySelector('.search-box');
+  const itemsContainer = container.querySelector('.dropdown-items');
+  const caret = container.querySelector('.dropdown-caret');
+  const inputGroup = container.closest('.input-group');
+  
+  // Store dropdown state
+  dropdownStates[type] = {
+    container, input, content, searchBox, itemsContainer, caret, inputGroup,
+    selectedId: null, selectedLabel: null, isOpen: false
+  };
+
+  console.log("dropdownStates---------------", dropdownStates);
+  
+  // Setup event listeners
+  input.addEventListener('click', () => toggleDropdownVisibility(type));
+  input.addEventListener('focus', () => input.classList.add(CSS_CLASSES.LABEL_UP));
+  
+  // Click outside to close
+  document.addEventListener('click', (e) => {
+    if (!container.contains(e.target)) {
+      hideDropdownMenu(type);
+    }
+  });
+  
+  // Search functionality
+  searchBox.addEventListener('input', (e) => filterDropdownItems(type, e.target.value));
+  
+  // Item selection
+  itemsContainer.addEventListener('click', (e) => {
+    if (e.target.classList.contains(CSS_CLASSES.DROPDOWN_ITEM)) {
+      selectDropdownItem(type, e.target.dataset.value, e.target.textContent);
+    }
+  });
+  
+  updateDropdownLabelState(type);
+}
+
+/**
+ * Toggle dropdown visibility (open/close)
+ */
+function toggleDropdownVisibility(type) {
+  const state = dropdownStates[type];
+  if (!state) return;
+  
+  if (state.isOpen) {
+    hideDropdownMenu(type);
+  } else {
+    showDropdownMenu(type);
+  }
+}
+
+/**
+ * Show dropdown menu
+ */
+function showDropdownMenu(type) {
+  const state = dropdownStates[type];
+  if (!state) return;
+  
+  state.isOpen = true;
+  state.content.classList.add(CSS_CLASSES.SHOW);
+  state.caret.classList.add(CSS_CLASSES.UP);
+  state.input.classList.add(CSS_CLASSES.LABEL_UP);
+  state.searchBox.focus();
+}
+
+/**
+ * Hide dropdown menu
+ */
+function hideDropdownMenu(type) {
+  const state = dropdownStates[type];
+  if (!state) return;
+  
+  state.isOpen = false;
+  state.content.classList.remove(CSS_CLASSES.SHOW);
+  state.caret.classList.remove(CSS_CLASSES.UP);
+  updateDropdownLabelState(type);
+}
+
+/**
+ * Select dropdown item
+ */
+async function selectDropdownItem(type, id, label) {
+  const state = dropdownStates[type];
+  if (!state) return;
+  
+  state.selectedId = id;
+  state.selectedLabel = label;
+  
+  // Update UI
+  state.input.value = label;
+  state.input.setAttribute('data-value', id);
+  
+  // Clear search and reset visibility
+  state.searchBox.value = '';
+  showAllDropdownItems(type);
+  
+  hideDropdownMenu(type);
+  updateDropdownLabelState(type);
+  
+  // Update global selected values
+  selectedValues[type] = id;
+  
+  console.log(`Selected ${type}: ${label} (ID: ${id})`);
+  
+  // Handle special cases
+  if (type === DROPDOWN_TYPES.CLIENT) {
+    // const isNagraClient = await checkIsNagraClient(id);
+    // console.log("🗂 Is Nagra Client:", isNagraClient);
+    updateDDLIndex1Requirement(id);
+    handleClientSelection(id);
+
+  }
+  
+  // Update button visibility when selections change
+  if (window.updateDefaultButtons) {
+    window.updateDefaultButtons();
+  }
+}
+
+// Add to dropdowns.js - Update UI when client changes
+async function updateDDLIndex1Requirement(clientId) {
+  const ddlInput1 = document.getElementById('ddlInput1');
+  const ddlLabel = document.querySelector('label[for="ddlInput1"]');
+  
+  if (!ddlInput1 || !ddlLabel) return;
+  
+  const isNagra = await checkIsNagraClient(clientId);
+  
+  if (isNagra) {
+    ddlInput1.required = true;
+    // ddlInput1.style.borderColor = '#1a73e8'; // Blue border
+    ddlLabel.innerHTML = 'DDL Index 1 <span style="color: red;">*</span>';
+    console.log("🔵 DDL Index 1 is now MANDATORY (Nagra client)");
+  } else {
+    ddlInput1.required = false;
+    ddlInput1.style.borderColor = '';
+    ddlLabel.innerHTML = 'DDL Index 1';
+    console.log("⚪ DDL Index 1 is optional (Non-Nagra client)");
+  }
+}
+
+/**
+ * Populate dropdown with data
+ */
+function populateDropdown(type, items, valueField, labelField) {
+  const state = dropdownStates[type];
+  if (!state) {
+    console.warn(`Dropdown ${type} not found`);
+    return;
+  }
+  
+  console.log(`Populating ${type} with ${items.length} items`);
+  
+  const html = items.map(item => 
+    `<div class="${CSS_CLASSES.DROPDOWN_ITEM}" data-value="${item[valueField]}">${item[labelField]}</div>`
+  ).join('');
+  
+  state.itemsContainer.innerHTML = html;
+}
+
+/**
+ * Clear dropdown selection and reset to empty state
+ */
+function clearDropdownSelection(type) {
+  const state = dropdownStates[type];
+  if (!state) return;
+  
+  state.selectedId = null;
+  state.selectedLabel = null;
+  
+  // Reset UI
+  state.input.value = '';
+  state.input.removeAttribute('data-value');
+  state.searchBox.value = '';
+  
+  // Only clear items for asset dropdown
+  if (type === DROPDOWN_TYPES.ASSET) {
+    state.itemsContainer.innerHTML = '';
+  } else {
+    // Reset visibility for all items
+    if (state.itemsContainer.children.length > 0) {
+      showAllDropdownItems(type);
+    }
+  }
+  
+  updateDropdownLabelState(type);
+  selectedValues[type] = null;
+}
+
+/**
+ * Set dropdown selection programmatically
+ */
+function setDropdownSelection(type, id, label) {
+  const state = dropdownStates[type];
+  if (!state) return;
+  
+  state.selectedId = id;
+  state.selectedLabel = label;
+  state.input.value = label;
+  state.input.setAttribute('data-value', id);
+  updateDropdownLabelState(type);
+}
+
+/**
+ * Filter dropdown items
+ */
+function filterDropdownItems(type, searchTerm) {
+  const state = dropdownStates[type];
+  if (!state) return;
+  
+  const items = state.itemsContainer.querySelectorAll(`.${CSS_CLASSES.DROPDOWN_ITEM}`);
+  const term = searchTerm.toLowerCase();
+  
+  items.forEach(item => {
+    const text = item.textContent.toLowerCase();
+    item.style.display = text.includes(term) ? 'block' : 'none';
+  });
+}
+
+/**
+ * Show all dropdown items (reset filter)
+ */
+function showAllDropdownItems(type) {
+  const state = dropdownStates[type];
+  if (!state) return;
+  
+  const items = state.itemsContainer.querySelectorAll(`.${CSS_CLASSES.DROPDOWN_ITEM}`);
+  items.forEach(item => {
+    item.style.display = 'block';
+  });
+}
+
+/**
+ * Update dropdown label and styling state
+ */
+function updateDropdownLabelState(type) {
+  const state = dropdownStates[type];
+  if (!state) return;
+  
+  const hasValue = !!state.input.value?.trim();
+  
+  state.input.classList.toggle(CSS_CLASSES.HAS_VALUE, hasValue);
+  state.input.classList.toggle(CSS_CLASSES.EMPTY, !hasValue);
+  state.input.classList.add(CSS_CLASSES.LABEL_UP);
+  state.inputGroup.classList.toggle(CSS_CLASSES.HAS_VALUE, hasValue);
+}
+
+/**
+ * Handle client selection (fetch assets)
+ */
+async function handleClientSelection(clientId) {
+  console.log(`Client selected, getting assets...`);
+  
+  // Clear asset selection
+  selectedValues.asset = null;
+  clearDropdownSelection(DROPDOWN_TYPES.ASSET);
+  
+  // Fetch assets using existing API function
+  try {
+    const result = await fetchAssets(clientId);
+    
+    if (result.success && result.data) {
+      populateDropdown(DROPDOWN_TYPES.ASSET, result.data, 'id', 'name');
+      console.log(`Found ${result.data.length} assets`);
+    } else {
+      console.error("Failed to fetch assets:", result.error);
+    }
+  } catch (error) {
+    console.error("Failed to fetch assets:", error);
+  }
+}
+
+/**
+ * Get selected value for dropdown
+ */
+export function getSelectedValue(type) {
+  return selectedValues[type] || null;
+}
+
+/**
+ * Get all selected values
+ */
+export function getAllSelectedValues() {
+  return { ...selectedValues };
+}
+
+/**
+ * Initialize default values functionality  for dropdowns
+ */
+export async function initializeDefaultValues() {
+  const markButton = document.getElementById(ELEMENT_IDS.MARK_DEFAULT_BTN);
+  const deleteButton = document.getElementById(ELEMENT_IDS.DELETE_DEFAULT_BTN);
+
+  if (!markButton || !deleteButton) {
+    console.warn("Default buttons not found");
+    return;
+  }
+
+  // Load existing defaults
+  await loadDefaults();
+
+  async function saveDefaults() {
+    const existingDefaults = await loadDropdownDefaults();
+    let defaultData = {
+      ids: {},
+      labels: {}
+    };
+
+    if (existingDefaults) {
+      defaultData.ids = { ...existingDefaults.ids };
+      defaultData.labels = { ...existingDefaults.labels };
+    }
+
+    // Add current selections
+    Object.entries(dropdownStates).forEach(([type, state]) => {
+      if (state?.selectedId && state?.selectedLabel) {
+        defaultData.ids[type] = state.selectedId;
+        defaultData.labels[type] = state.selectedLabel;
+      }
+    });
+
+    await saveDropdownDefaults(defaultData);
+    displaySuccessMessage(SUCCESS_MESSAGES.DEFAULTS_SAVED, 2000);
+    await updateDefaultButtonsVisibility();
+  }
+
+  async function loadDefaults() {
+    const savedDefaults = await loadDropdownDefaults();
+    if (!savedDefaults) {
+      console.log("📂 No saved defaults found");
+      return;
+    }
+
+    console.log("📂 Loading saved defaults:", savedDefaults);
+    
+    try{
+      // Apply defaults to dropdowns
+      Object.entries(savedDefaults.ids).forEach(([type, id]) => {
+        const state = dropdownStates[type];
+        const label = savedDefaults.labels[type];
+        if (state && id && label) {
+          setDropdownSelection(type, id, label);
+          selectedValues[type] = id;
+        }
+      });
+       // Special handling for client selection - load assets if client is selected
+       if (selectedValues.client){
+        
+        // Check if client is Nagra and update DDL Index 1 requirement
+        await updateDDLIndex1Requirement(selectedValues.client); 
+
+        // Fetch assets for the client if not already selected  
+        if (!selectedValues.asset) {
+          console.log("🔄 Client default selected, fetching assets...");
+          await handleClientSelection(selectedValues.client);  // Fetch assets for the client
+        }
+      }
+
+    } catch (error) {
+      console.error("⚠️ Error loading defaults:", error);
+      await chrome.storage.local.remove(["dropdownDefaults"]); // Clean up corrupted data
+    }
+    
+
+    await updateDefaultButtonsVisibility();
+  }
+
+  async function deleteDefaults() {
+    await deleteDropdownDefaults();
+    displaySuccessMessage(SUCCESS_MESSAGES.DEFAULTS_DELETED, 2000);
+
+    // Clear all dropdown selections
+    Object.keys(selectedValues).forEach(type => {
+      clearDropdownSelection(type);
+    });
+
+    // Reload dropdown data from cache
+    const { dropdownData } = await chrome.storage.local.get(["dropdownData"]);
+    if (dropdownData) {
+      console.log("🔄 Reloading dropdown data after clearing defaults...");
+      loadDropdownData(dropdownData);
+    }
+
+    await updateDefaultButtonsVisibility();
+  }
+
+  /**
+   * Update default buttons visibility based on current state
+   */
+  async function updateDefaultButtonsVisibility() {
+    const savedDefaults = await loadDropdownDefaults();
+    const hasAnySelection = Object.values(selectedValues).some(value => value !== null);
+
+    // Show mark button only if there are selections
+    markButton.style.display = hasAnySelection ? "inline-block" : "none";
+    
+    // Show delete button only if defaults exist
+    deleteButton.style.display = savedDefaults ? "inline-block" : "none";
+
+    console.log(`📋 Buttons updated - Selections: ${hasAnySelection}, Defaults: ${!!savedDefaults}`);
+  }
+
+  // Event listeners
+  markButton.addEventListener("click", async () => {
+    const selectedCount = Object.values(selectedValues).filter(Boolean).length;
+    console.log(`💾 Marking ${selectedCount} current selections as defaults...`);
+    await saveDefaults();
+  });
+
+  deleteButton.addEventListener("click", async () => {
+    console.log("🗑️ Deleting saved defaults...");
+    await deleteDefaults();
+  });
+
+
+  // Make updateDefaultButtonsVisibility globally available for manual triggers
+  window.updateDefaultButtons = updateDefaultButtonsVisibility;
+
+  // Initial button visibility update
+  await updateDefaultButtonsVisibility();
+}
+
