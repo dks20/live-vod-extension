@@ -180,7 +180,7 @@ async function selectDropdownItem(type, id, label) {
     // const isNagraClient = await checkIsNagraClient(id);
     // console.log("🗂 Is Nagra Client:", isNagraClient);
     updateDDLIndex1Requirement(id);
-    handleClientSelection(id);
+    handleClientSelection(id,false);
 
   }
   
@@ -249,6 +249,9 @@ function clearDropdownSelection(type) {
   // Only clear items for asset dropdown
   if (type === DROPDOWN_TYPES.ASSET) {
     state.itemsContainer.innerHTML = '';
+    if(state.searchBox) {
+      state.searchBox.style.cursor = "text";
+    }
   } else {
     // Reset visibility for all items
     if (state.itemsContainer.children.length > 0) {
@@ -267,7 +270,7 @@ function setDropdownSelection(type, id, label) {
   const state = dropdownStates[type];
   if (!state) return;
   
-  state.selectedId = id;
+  state.selectedId = id; 
   state.selectedLabel = label;
   state.input.value = label;
   state.input.setAttribute('data-value', id);
@@ -321,20 +324,42 @@ function updateDropdownLabelState(type) {
 /**
  * Handle client selection (fetch assets)
  */
-async function handleClientSelection(clientId) {
+async function handleClientSelection(clientId,isSelected=false) {
   console.log(`Client selected, getting assets...`);
+
+  // Get the asset dropdown state to access its search box
+  const assetState = dropdownStates[DROPDOWN_TYPES.ASSET];
+
+  // Reset cursor style when starting to fetch assets
+  if(assetState && assetState.searchBox) {
+    assetState.searchBox.style.cursor = "text";
+  }
   
-  // Clear asset selection
-  selectedValues.asset = null;
-  clearDropdownSelection(DROPDOWN_TYPES.ASSET);
+  // Clear asset selection only client is changed
+  if(!isSelected){
+    selectedValues.asset = null;
+    clearDropdownSelection(DROPDOWN_TYPES.ASSET);
+  }
+  else{
+    console.log("assets already selected, getting assets...");
+  }
   
   // Fetch assets using existing API function
   try {
     const result = await fetchAssets(clientId);
     
     if (result.success && result.data) {
-      populateDropdown(DROPDOWN_TYPES.ASSET, result.data, 'id', 'name');
-      console.log(`Found ${result.data.length} assets`);
+      if(result.data.length>0){
+        populateDropdown(DROPDOWN_TYPES.ASSET, result.data, 'id', 'name');
+        console.log(`Found ${result.data.length} assets`);
+        // Reset cursor style when assets are found
+        assetState.searchBox.style.cursor = "text";
+      }
+      else{
+        assetState.searchBox.placeholder = "No assets found for this client";
+        assetState.searchBox.style = "cursor:not-allowed";
+        console.log("No assets found for this client");
+      }
     } else {
       console.error("Failed to fetch assets:", result.error);
     }
@@ -349,14 +374,6 @@ async function handleClientSelection(clientId) {
 export function getSelectedValue(type) {
   return selectedValues[type] || null;
 }
-
-/**
- * Get all selected values
- */
-export function getAllSelectedValues() {
-  return { ...selectedValues };
-}
-
 /**
  * Initialize default values functionality  for dropdowns
  */
@@ -421,11 +438,11 @@ export async function initializeDefaultValues() {
         
         // Check if client is Nagra and update DDL Index 1 requirement
         await updateDDLIndex1Requirement(selectedValues.client); 
+        await handleClientSelection(selectedValues.client,true);  // Fetch assets for the client
 
         // Fetch assets for the client if not already selected  
         if (!selectedValues.asset) {
           console.log("🔄 Client default selected, fetching assets...");
-          await handleClientSelection(selectedValues.client);  // Fetch assets for the client
         }
       }
 

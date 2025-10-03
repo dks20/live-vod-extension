@@ -12,8 +12,7 @@
 
 // ============ ES6 MODULE IMPORTS ============
 import { checkLoginStatus, fetchDropdownData, submitDiscoveryData } from './api.js';
-import { 
-  displayErrorMessage as showError, 
+import { displayErrorMessage as showError, 
   displaySuccessMessage as showSuccess, 
   displayLoadingErrorMessage as showErrorMessage, 
   setButtonState,
@@ -25,7 +24,6 @@ import {
   saveEditedUrlsForCurrentTab, 
   loadEditedUrlsForCurrentTab,
   clearEditedUrlsData,
-  convertBase64ToBlob,
   saveKeywordDefault,
   loadKeywordDefault,
   deleteKeywordDefault
@@ -36,32 +34,13 @@ import {
   initializeAllDropdowns, 
   initializeDefaultValues, 
   getSelectedValue,
-  getAllSelectedValues 
 } from './js/modules/dropdowns.js';
 
 // ============ GLOBAL VARIABLES ============
-// Current user ID from login
-let userId = null;
 
-// Base64 encoded screenshot captured from content script
-let capturedScreenshotBase64 = null;
-
-// Fixed search engine ID for this extension
-const searchengineId = "3A3099FC-D46F-11ED-9B5B-00155DE3E4A5";
-
-// Dropdown state management (managed by dropdowns.js module)
-const dropdownStates = {};
-
-// Store selected dropdown values (IDs) for form submission
-const selectedValues = {
-  client: null,        // Selected client ID
-  asset: null,         // Selected asset ID
-  Tv_Channels: null,   // Selected TV channel ID
-  country: null,
-  language: null,
-  infringement: null,
-  clientShare: null
-};
+let userId = null;  // Current user ID from login
+let capturedScreenshotBase64 = null; // Base64 encoded screenshot captured from content script
+const searchengineId = "3A3099FC-D46F-11ED-9B5B-00155DE3E4A5"; // Fixed search engine ID for this extensio
 
 const elements = {
   getUrlsBtn: document.getElementById("getUrlsBtn"),
@@ -563,9 +542,9 @@ async function submitForm(capturedScreenshotBase64) {
       resetAfter: 1500 
     });
   }
-}
-
-/**
+  }
+  
+  /**
  * Get form data from all inputs
  */
 function getFormData() {

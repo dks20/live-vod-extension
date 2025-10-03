@@ -74,7 +74,7 @@ body {
 .user-label {
   position: absolute;
   left: 20px;
-  color: #666;
+  color: #1a73e8;
   pointer-events: none;
   top: -8px;
   /* transform: translateY(8px); */
@@ -168,7 +168,7 @@ body {
 }
 
 .dropdown-item {
-  padding: 14px 16px;
+  padding: 10px 16px;
   cursor: pointer;
   transition: background-color 0.2s ease;
   font-size: 0.9rem;
