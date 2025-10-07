@@ -330,12 +330,13 @@ async function handleClientSelection(clientId,isSelected=false) {
   // Get the asset dropdown state to access its search box
   const assetState = dropdownStates[DROPDOWN_TYPES.ASSET];
 
-  // Reset cursor style when starting to fetch assets
+  // Reset cursor style and placeholder when starting to fetch assets
   if(assetState && assetState.searchBox) {
     assetState.searchBox.style.cursor = "text";
+    assetState.searchBox.placeholder = "Search assets...";
   }
   
-  // Clear asset selection only client is changed
+  // Clear asset selection only when client is changed
   if(!isSelected){
     selectedValues.asset = null;
     clearDropdownSelection(DROPDOWN_TYPES.ASSET);
@@ -356,7 +357,8 @@ async function handleClientSelection(clientId,isSelected=false) {
         assetState.searchBox.style.cursor = "text";
       }
       else{
-        assetState.searchBox.placeholder = "No assets found for this client";
+        // changing cursor style and placeholder when starting to fetch assets
+        assetState.searchBox.placeholder = "No assets found";
         assetState.searchBox.style = "cursor:not-allowed";
         console.log("No assets found for this client");
       }

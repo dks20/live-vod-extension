@@ -327,32 +327,39 @@ function collectMediaAndLanguage() {
   try {
     // Collect iframe URLs
     document.querySelectorAll("iframe").forEach(iframe => {
-      if (iframe.src && iframe.src.startsWith("http")) {
-        iframeUrls.add(iframe.src);
-      }
+      let src = iframe.getAttribute("src");
+      if (!src) return;
+      if (src.startsWith("//")) src = "https:" + src;
+      if (src.startsWith("http")) iframeUrls.add(src);
     });
 
     // Collect HLS URLs
-    document.querySelectorAll("*").forEach(element => {
-      ["src", "href", "data-src"].forEach(attribute => {
-        if (element.hasAttribute(attribute)) {
-          const url = element.getAttribute(attribute);
-          if (url && url.startsWith("http") && url.includes(".m3u8")) {
-            hlsUrls.add(url);
-          }
+    document.querySelectorAll("*").forEach(el => {
+      ["src", "href", "data-src"].forEach(attr => {
+        const url = el.getAttribute(attr);
+        if (url && url.startsWith("http") && url.includes(".m3u8")) {
+          hlsUrls.add(url);
         }
       });
     });
+
   } catch (error) {
     console.error("❌ Error collecting media:", error);
   }
 
+  // 🎯 Filter logic: keep only likely streaming iframes
+  const filteredIframes = [...iframeUrls].filter(url => {
+    if (/chatango|ads|recaptcha|youtube|vimeo|facebook/.test(url)) return false;
+    return /embed|stream|player|watch|video/.test(url);
+  });
+
   return {
-    iframes: [...iframeUrls],
+    iframes: filteredIframes,
     hls: [...hlsUrls],
     language
   };
 }
+
 
 
 /**
@@ -525,6 +532,9 @@ async function submitForm(capturedScreenshotBase64) {
         color: "green", 
         resetAfter: 2000 
       });
+      setTimeout(() => {
+        window.close();
+      }, 2500);
     } else {
       showError(result.error || "Error saving data", result.errorMessages);
       setButtonState(submitButton, { 
@@ -568,32 +578,8 @@ function getFormData() {
     m3u8Url: document.getElementById('currentM3u8UrlInput')?.value || '',
   };
 
-  // Handle ddlIndex1 override logic
-  // const sourceUrl = formData.sourceUrl;
-  // const m3u8Url = formData.m3u8Url;
-  // const currentDdlIndex1 = document.getElementById('ddlInput1')?.value || '';
-  
-  // if (sourceUrl && m3u8Url && !currentDdlIndex1) {
-  //   // Auto-calculate ddlIndex1 from source URL
-  //   const ddlIndex1Value = sourceUrl.split(/[\n,]/)[0].trim();
-  //   formData.ddlIndex1 = ddlIndex1Value;
-  // }
-
   return formData;
 }
-
-// ============ TEXT FIELD UTILITIES ============
-// Text field utilities are now in utils/validation.js module
-// These are kept as wrapper functions for backward compatibility
-
-function countWords(text) {
-  if (window.countWordsInText) {
-    return window.countWordsInText(text);
-    } else {
-    return text.trim().split(/\s+/).filter(word => word.length > 0).length;
-  }
-}
-
 
 // ============ DDL DOMAIN EXTRACTION FUNCTIONALITY ============
 
