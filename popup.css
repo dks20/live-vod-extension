@@ -502,8 +502,22 @@ textarea, input[type="text"] {
   cursor: pointer;
 }
 
-#currentSourceUrlInputSingle {
+/* #currentSourceUrlInputSingle {
   cursor: pointer;
+} */
+
+/* Hide horizontal scrollbar for source and m3u8 textareas while allowing scroll */
+#currentSourceUrlInput, #currentM3u8UrlInput {
+  overflow-x: auto; /* allow scrolling programmatically */
+}
+#currentSourceUrlInput::-webkit-scrollbar, #currentM3u8UrlInput::-webkit-scrollbar {
+  height: 0; /* hide horizontal scrollbar in webkit */
+}
+#currentSourceUrlInput {
+  scrollbar-width: none; /* Firefox */
+}
+#currentM3u8UrlInput {
+  scrollbar-width: none; /* Firefox */
 }
 
 /* Simple Error Content */

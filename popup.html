@@ -58,10 +58,9 @@
         <label for="currentSourceUrlInput" style="font-weight:bold; display:block; margin-bottom:4px;">Host URL<span
             style="color: red; margin-left: 2px;">*</span></label>
         <div style="display: flex; align-items: center;">
-          <select id="currentSourceUrlInput" style="flex: 1; padding: 6px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; background: #f9f9f9; display: none;">
-            <!-- Options will be populated dynamically -->
-          </select>
-          <input type="text" id="currentSourceUrlInputSingle" style="flex: 1; padding: 6px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; background: #f9f9f9; display: none;" readonly>
+          <textarea id="currentSourceUrlInput" rows="1" wrap="off" readonly
+            style="flex: 1; padding: 6px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; background: #f9f9f9; resize: vertical; white-space: nowrap; overflow-x: auto;">Loading...</textarea>
+          <!-- <input type="text" id="currentSourceUrlInputSingle" style="flex: 1; padding: 6px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; background: #f9f9f9; display: none;" readonly> -->
           <button id="editSourceUrlBtn" class="btn btn-sm btn-secondary"
             style="margin-left: 8px; padding: 6px 10px; font-size: 13px; display:none; background: #13356e; color: #fff; transition: all 0.2s ease;">Edit</button>
         </div>
@@ -71,8 +70,8 @@
       <div id="m3u8UrlContainer" style="display: none; margin-top: 10px; margin-bottom: 8px;">
         <label for="currentM3u8UrlInput" style="font-weight:bold; display:block; margin-bottom:4px;">CDN / M3u8 URL</label>
         <div style="display: flex; align-items: center;">
-          <textarea id="currentM3u8UrlInput" rows="2" readonly
-            style="flex: 1; padding: 6px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; background: #f9f9f9; resize: vertical;">Loading...</textarea>
+          <textarea id="currentM3u8UrlInput" rows="1" wrap="off" readonly
+            style="flex: 1; padding: 6px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; background: #f9f9f9; resize: vertical; white-space: nowrap; overflow-x: auto;">Loading...</textarea>
           <button id="editM3u8UrlBtn" class="btn btn-sm btn-secondary"
             style="margin-left: 8px;  padding: 6px 10px; font-size: 13px; display:none; background: #13356e; color: #fff; transition: all 0.2s ease;">Edit</button>
         </div>

@@ -173,4 +173,9 @@ export function hideLoadingMessage() {
   }
 }
 
-
+// ✅ Clean URL helper — only removes query part if present
+export function cleanUrl(url) {
+          if (!url || typeof url !== "string") return null;
+          const qIndex = url.indexOf("?");
+          return qIndex !== -1 ? url.slice(0, qIndex).trim() : url.trim();
+        };

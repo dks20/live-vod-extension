@@ -342,27 +342,33 @@ async function handleClientSelection(clientId,isSelected=false) {
     clearDropdownSelection(DROPDOWN_TYPES.ASSET);
   }
   else{
-    console.log("assets already selected, getting assets...");
+    console.log("asset already selected, getting other assets...");
   }
   
   // Fetch assets using existing API function
   try {
+    // changing cursor style and placeholder when waiting for assets
+    assetState.searchBox.placeholder = "Loading assets...";
+    assetState.searchBox.style = "cursor:not-allowed";
     const result = await fetchAssets(clientId);
     
     if (result.success && result.data) {
-      if(result.data.length>0){
-        populateDropdown(DROPDOWN_TYPES.ASSET, result.data, 'id', 'name');
-        console.log(`Found ${result.data.length} assets`);
-        // Reset cursor style when assets are found
-        assetState.searchBox.style.cursor = "text";
-      }
-      else{
-        // changing cursor style and placeholder when starting to fetch assets
-        assetState.searchBox.placeholder = "No assets found";
-        assetState.searchBox.style = "cursor:not-allowed";
-        console.log("No assets found for this client");
-      }
-    } else {
+        if(result.data.length>0){
+          populateDropdown(DROPDOWN_TYPES.ASSET, result.data, 'id', 'name');
+          console.log(`Found ${result.data.length} assets`);
+          // Reset cursor style when assets are found
+          assetState.searchBox.style.cursor = "text";
+        }
+        else{
+          // changing cursor style and placeholder when no assets found 
+          assetState.searchBox.placeholder = "No assets found";
+          assetState.searchBox.style = "cursor:not-allowed";
+          console.log("No assets found for this client");
+        }
+    }else {
+      // changing cursor style and placeholder when not able to fetch assets
+      assetState.searchBox.placeholder = "Not able to fetch assets";
+      assetState.searchBox.style = "cursor:not-allowed";
       console.error("Failed to fetch assets:", result.error);
     }
   } catch (error) {

@@ -45,18 +45,17 @@ const searchengineId = "3A3099FC-D46F-11ED-9B5B-00155DE3E4A5"; // Fixed search e
 const elements = {
   getUrlsBtn: document.getElementById("getUrlsBtn"),
   infringingUrlContainer: document.getElementById("infringingUrlContainer"),
+  currentInfringingUrlInput: document.getElementById("currentInfringingUrlInput"),
   sourceUrlContainer: document.getElementById("sourceUrlContainer"),
   currentSourceUrlInput: document.getElementById("currentSourceUrlInput"),
-  currentSourceUrlInputSingle: document.getElementById("currentSourceUrlInputSingle"),
+  // currentSourceUrlInputSingle: document.getElementById("currentSourceUrlInputSingle"),
   editSourceUrlBtn: document.getElementById("editSourceUrlBtn"),
   m3u8UrlContainer: document.getElementById("m3u8UrlContainer"),
-  currentInfringingUrlInput: document.getElementById("currentInfringingUrlInput"),
   currentM3u8UrlInput: document.getElementById("currentM3u8UrlInput"),
   editM3u8UrlBtn: document.getElementById("editM3u8UrlBtn"),
   sendToMediaScan: document.getElementById("sendToMediaScan"),
   websiteLanguage: document.getElementById("websiteLanguage"),
   clearCurrentUrlBtn: document.getElementById("clearCurrentUrlBtn"),
-
 };
 
 // ============ LOGIN & AUTHENTICATION ============
@@ -209,9 +208,9 @@ async function getUrlsFromPage() {
     console.log("🔍 Getting URLs from page...");
     
     
-    if (infringingUrlContainer) infringingUrlContainer.style.display = "block";
-    if (sourceUrlContainer) sourceUrlContainer.style.display = "block";
-    if (m3u8UrlContainer) m3u8UrlContainer.style.display = "block";
+    if (elements.infringingUrlContainer) elements.infringingUrlContainer.style.display = "block";
+    if (elements.sourceUrlContainer) elements.sourceUrlContainer.style.display = "block";
+    if (elements.m3u8UrlContainer) elements.m3u8UrlContainer.style.display = "block";
     
     // Show DDL domain extraction button
     showDDLButton();
@@ -221,11 +220,6 @@ async function getUrlsFromPage() {
     elements.currentInfringingUrlInput.value = tab.url;
     console.log("Tab URL:", tab.url);
     
-    const currentInfringingUrlInput = document.getElementById('currentInfringingUrlInput');
-    if (currentInfringingUrlInput) {
-      currentInfringingUrlInput.value = tab.url;
-    }
-
     // Check for saved edited URLs first
     const savedUrls = await loadEditedUrlsForCurrentTab();
 
@@ -234,45 +228,99 @@ async function getUrlsFromPage() {
       if (clearCurrentUrlBtn) clearCurrentUrlBtn.style.display = "inline-block";
       
       // Restore saved values
-      const sourceUrls = savedUrls.sourceUrl ? [savedUrls.sourceUrl] : [];
-      populateSourceUrls(sourceUrls);
-      
-      const currentM3u8UrlInput = document.getElementById('currentM3u8UrlInput');
-      if (currentM3u8UrlInput) {
-        currentM3u8UrlInput.value = savedUrls.m3u8Url && savedUrls.m3u8Url.length > 0 ? savedUrls.m3u8Url : "No HLS URLs found";
+      if (elements.currentSourceUrlInput) {
+        elements.currentSourceUrlInput.value = savedUrls.sourceUrl && savedUrls.sourceUrl.length > 0 ? savedUrls.sourceUrl : "No iframe URLs found";
+        if (elements.editSourceUrlBtn) elements.editSourceUrlBtn.style.display = "inline-block";
+        adjustTextareaRows(elements.currentSourceUrlInput, 1, 3);
       }
       
-      const editM3u8UrlBtn = document.getElementById('editM3u8UrlBtn');
-      if (editM3u8UrlBtn) editM3u8UrlBtn.style.display = "inline-block";
+      //showing m3u8 url
+      if (elements.currentM3u8UrlInput) {
+        elements.currentM3u8UrlInput.value = savedUrls.m3u8Url && savedUrls.m3u8Url.length > 0 ? savedUrls.m3u8Url : "No HLS URLs found";
+      }
       
-      const websiteLanguage = document.getElementById('websiteLanguage');
-      if (websiteLanguage) websiteLanguage.value = savedUrls.language || "Unknown";
+      // showing website language
+      if (elements.websiteLanguage) elements.websiteLanguage.value = savedUrls.language || "Unknown";
     
       showSuccess("🔄 Restored your edited URLs!");
-    } else {
-      // Collect media from page
-      const [{ result }] = await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        func: collectMediaAndLanguage
+      return;
+    } 
+
+    // 3️⃣ Ask BACKGROUND SCRIPT for media info
+    const data = await new Promise((resolve) => {
+      chrome.runtime.sendMessage({ action: "getCurrentStream", tabUrl: tab.url, tabId: tab.id }, (response) => {
+        resolve(response || {});
       });
+    });
 
-      const { iframes, hls, language } = result || { iframes: [], hls: [], language: "Unknown" };
-      console.log("📦 Collected from page:", { iframes, hls, language });
+    console.log("📦 Received from background:", data);
 
+    const iframes = Array.isArray(data.iframes) ? data.iframes : [];
+    const hls = data.hls || null;
+    const flv = data.flv || null;
+    const language = data.language || "Unknown";
+
+    // showing website language
+    if (elements.websiteLanguage) elements.websiteLanguage.value = language || "Unknown";
+
+    if (iframes.length > 0 || hls) {
+      console.log("✅ Using HLS/iframe-based streaming");
       // Update form fields
-      populateSourceUrls(iframes);
-      
-      const currentM3u8UrlInput = document.getElementById('currentM3u8UrlInput');
-      if (currentM3u8UrlInput) {
-        currentM3u8UrlInput.value = hls.length > 0 ? hls.join("\n") : "No HLS URLs found";
-      }
-      
-      const editM3u8UrlBtn = document.getElementById('editM3u8UrlBtn');
-      if (editM3u8UrlBtn) editM3u8UrlBtn.style.display = "inline-block";
-      
-      const websiteLanguage = document.getElementById('websiteLanguage');
-      if (websiteLanguage) websiteLanguage.value = language || "Unknown";
+      elements.currentSourceUrlInput.value = iframes.length > 0 ? iframes.join("\n") : "No iframe URLs found";
+      if (elements.editSourceUrlBtn) elements.editSourceUrlBtn.style.display = "inline-block";
+        adjustTextareaRows(elements.currentSourceUrlInput, 1, 3);
+
+        elements.currentM3u8UrlInput.value = hls ? hls : "No HLS URLs found";
+        adjustTextareaRows(elements.currentM3u8UrlInput, 1, 3);
+
+      } else if (flv) {
+        console.log("✅ Using FLV stream");
+        elements.currentSourceUrlInput.value = flv;
+        elements.currentM3u8UrlInput.value = "No HLS URLs found";
+    }else if (iframes.length === 0 && !hls && !flv) {
+        console.log("⚠️ No media found, retrying after reload...");
+
+        // Reload the tab once to re-trigger background listeners
+        await chrome.tabs.reload(tab.id, { bypassCache: false });
+
+        // Wait 2 seconds to let it stabilize
+        await new Promise(res => setTimeout(res, 2000));
+
+        // Ask background again
+        const retryData = await new Promise((resolve) => {
+          chrome.runtime.sendMessage(
+            { action: "getCurrentStream", tabUrl: tab.url, tabId: tab.id },
+            (response) => resolve(response || {})
+          );
+        });
+
+        console.log("🔁 Retried data:", retryData);
+
+        // Update data after retry
+        const retryIframes = Array.isArray(retryData.iframes) ? retryData.iframes : [];
+        const retryHls = retryData.hls || null;
+        const retryFlv = retryData.flv || null;
+
+        if (retryIframes.length > 0 || retryHls || retryFlv) {
+          elements.currentSourceUrlInput.value =
+          retryIframes.length > 0 ? retryIframes.join("\n") : (retryFlv || "No iframe URLs found");
+          elements.currentM3u8UrlInput.value = retryHls || "No HLS URLs found";
+        }else {
+          console.log("❌ Still no media URLs found after retry");
+          elements.currentSourceUrlInput.value = "No iframe or stream URLs found";
+          elements.currentM3u8UrlInput.value = "No HLS URLs found";
+        }
+    }else {
+      console.log("❌ No media URLs found");
+      elements.currentSourceUrlInput.value = "No iframe or stream URLs found";
+      elements.currentM3u8UrlInput.value = "No HLS URLs found";
     }
+
+    //showing edit m3u8 url button
+    if (elements.editM3u8UrlBtn) elements.editM3u8UrlBtn.style.display = "inline-block";
+
+    //showing edit source url button
+    if (elements.editSourceUrlBtn) elements.editSourceUrlBtn.style.display = "inline-block";
 
     // Sync DDL Index 1 with updated URLs
     syncDDLIndex1WithSourceUrls();
@@ -282,10 +330,11 @@ async function getUrlsFromPage() {
 
   } catch (error) {
     console.error("❌ Error getting URLs:", error);
-    populateSourceUrls([]); // Show "No iframe URLs found" message
+    elements.currentSourceUrlInput.value = "No Source URLs found";
+    // populateSourceUrls([]); // Show "No iframe URLs found" message
     
     const currentM3u8UrlInput = document.getElementById('currentM3u8UrlInput');
-    if (currentM3u8UrlInput) currentM3u8UrlInput.value = "Error fetching URLs";
+    if (currentM3u8UrlInput) { currentM3u8UrlInput.value = "Error fetching URLs"; }
     
     const websiteLanguage = document.getElementById('websiteLanguage');
     if (websiteLanguage) websiteLanguage.value = "Unknown";
@@ -306,117 +355,15 @@ async function getUrlsFromPage() {
 }
 
 
-
-/**
- * Content script function to collect media and language from page
- */
-function collectMediaAndLanguage() {
-  const iframeUrls = new Set();
-  const hlsUrls = new Set();
-
-  // Language detection
-  const languageMap = {
-    en: "English", hi: "Hindi", fr: "French", es: "Spanish", de: "German",
-    zh: "Chinese", ja: "Japanese", ru: "Russian", ar: "Arabic", pt: "Portuguese", it: "Italian"
-  };
-
-  let detectedLang = document.documentElement.lang || navigator.language || "unknown";
-  detectedLang = detectedLang.toLowerCase().split("-")[0];
-  const language = languageMap[detectedLang] || detectedLang;
-
-  try {
-    // Collect iframe URLs
-    document.querySelectorAll("iframe").forEach(iframe => {
-      let src = iframe.getAttribute("src");
-      if (!src) return;
-      if (src.startsWith("//")) src = "https:" + src;
-      if (src.startsWith("http")) iframeUrls.add(src);
-    });
-
-    // Collect HLS URLs
-    document.querySelectorAll("*").forEach(el => {
-      ["src", "href", "data-src"].forEach(attr => {
-        const url = el.getAttribute(attr);
-        if (url && url.startsWith("http") && url.includes(".m3u8")) {
-          hlsUrls.add(url);
-        }
-      });
-    });
-
-  } catch (error) {
-    console.error("❌ Error collecting media:", error);
-  }
-
-  // 🎯 Filter logic: keep only likely streaming iframes
-  const filteredIframes = [...iframeUrls].filter(url => {
-    if (/chatango|ads|recaptcha|youtube|vimeo|facebook/.test(url)) return false;
-    return /embed|stream|player|watch|video/.test(url);
-  });
-
-  return {
-    iframes: filteredIframes,
-    hls: [...hlsUrls],
-    language
-  };
-}
-
-
-
-/**
- * Populate source URLs in the UI
- */
-function populateSourceUrls(urls) {
-  if (!urls || urls.length === 0) {
-    // No URLs - hide both inputs
-    elements.currentSourceUrlInput.style.display = 'none';
-    elements.currentSourceUrlInputSingle.style.display = 'inline-block';
-    elements.editSourceUrlBtn.style.display = 'inline-block';
-    elements.currentSourceUrlInputSingle.value = "No Source URLs found";
-    return;
-  }
-  
-  if (urls.length === 1) {
-    // Single URL - show text input
-    elements.currentSourceUrlInput.style.display = 'none';
-    elements.currentSourceUrlInputSingle.style.display = 'block';
-    elements.currentSourceUrlInputSingle.value = urls[0];
-    elements.editSourceUrlBtn.style.display = 'inline-block';
-  } else {
-    // Multiple URLs - show dropdown
-    elements.currentSourceUrlInput.style.display = 'block';
-    elements.currentSourceUrlInputSingle.style.display = 'none';
-    elements.editSourceUrlBtn.style.display = 'inline-block';
-    
-    // Clear and populate dropdown
-    elements.currentSourceUrlInput.innerHTML = '';
-    
-    // Add URL options (first URL will be selected by default)
-    urls.forEach((url, index) => {
-      const option = document.createElement('option');
-      option.value = url;
-      option.textContent = url.length > 60 ? url.substring(0, 60) + '...' : url;
-      elements.currentSourceUrlInput.appendChild(option);
-    });
-    
-    // Select first URL by default and set its value
-    elements.currentSourceUrlInput.selectedIndex = 0;
-    elements.currentSourceUrlInput.value = urls[0]; // Set the first URL as default value
-  }
-}
-
 /**
    * Get the selected source URL for form submission
    */
 function getSelectedSourceUrl() {
-  if (elements.currentSourceUrlInput.style.display !== 'none') {
-    // Dropdown is visible
-    return elements.currentSourceUrlInput.value || '';
-  } else if (elements.currentSourceUrlInputSingle.style.display !== 'none') {
-    // Single input is visible
-    return elements.currentSourceUrlInputSingle.value || '';
-  }
-  return '';
+  const raw = elements.currentSourceUrlInput?.value || '';
+  const first = raw.split("\n").map(s => s.trim()).find(Boolean) || '';
+  return first;
 }
+
 
 /**
  * Sync DDL Index 1 with source URLs
@@ -457,8 +404,7 @@ async function refreshScreenshot() {
 
     // Get the correct source URL value (dropdown or single input)
     const sourceUrlInput = document.getElementById("currentSourceUrlInput");
-    const sourceUrlSingleInput = document.getElementById("currentSourceUrlInputSingle");
-    const sourceUrlValue = sourceUrlInput.style.display !== 'none' ? sourceUrlInput.value : sourceUrlSingleInput.value;
+    const sourceUrlValue = sourceUrlInput.value ;
     
     const overlayText = [
       `Current URL: ${document.getElementById("currentInfringingUrlInput").value}`,
@@ -719,8 +665,8 @@ async function initializePopup() {
     setupEventListeners();
     
     
-    // Load saved URLs for current tab
-    await loadSavedUrls();
+    // // Load saved URLs for current tab
+    // await loadSavedUrls();
     
     console.log("✅ Popup initialized successfully");
   } catch (error) {
@@ -755,7 +701,7 @@ function setupFeatureListeners() {
   setupUrlListeners();
   setupKeywordListeners();
   setupFormListeners();
-  setupEditButtons();
+  setupEditButtons()
 }
 
 /**
@@ -806,44 +752,6 @@ function setupFormListeners() {
   }
 }
 
-/**
- * Load saved URLs for current tab
- */
-async function loadSavedUrls() {
-  try {
-    const savedUrls = await loadEditedUrlsForCurrentTab();
-    
-    if (savedUrls) {
-      console.log("📂 Loading saved URLs for current tab");
-      
-      // Populate source URLs
-      if (savedUrls.sourceUrl) {
-        const sourceUrlInput = document.getElementById('currentSourceUrlInput');
-        if (sourceUrlInput) {
-          sourceUrlInput.value = savedUrls.sourceUrl;
-        }
-      }
-      
-      // Populate M3U8 URL
-      if (savedUrls.m3u8Url) {
-        const m3u8UrlInput = document.getElementById('currentM3u8UrlInput');
-        if (m3u8UrlInput) {
-          m3u8UrlInput.value = savedUrls.m3u8Url;
-        }
-      }
-      
-      // Populate language
-      if (savedUrls.language) {
-        const languageInput = document.getElementById('websiteLanguage');
-        if (languageInput) {
-          languageInput.value = savedUrls.language;
-        }
-      }
-    }
-    } catch (error) {
-    console.error("❌ Failed to load saved URLs:", error);
-  }
-}
 
 // ============ EDIT BUTTON FUNCTIONALITY for SOURCE URL AND M3U8 URL ============
 
@@ -854,93 +762,9 @@ async function loadSavedUrls() {
 function setupEditButtons() {
   // Setup M3U8 URL edit button
   createEditButtonHandler(elements.editM3u8UrlBtn, elements.currentM3u8UrlInput, "M3U8 URL");
-  
-  // Setup source URL edit button (special handling for dropdown vs single input)
-  elements.editSourceUrlBtn.addEventListener("click", () => {
-    const isDropdownVisible = elements.currentSourceUrlInput.style.display !== 'none';
-    const isSingleInputVisible = elements.currentSourceUrlInputSingle.style.display !== 'none';
-    
-    if (isDropdownVisible) {
-      // Handle dropdown edit
-      const selectedUrl = elements.currentSourceUrlInput.value;
-      if (selectedUrl) {
-        // Convert dropdown to editable input temporarily
-        elements.currentSourceUrlInput.style.display = 'none';
-        elements.currentSourceUrlInputSingle.style.display = 'block';
-        elements.currentSourceUrlInputSingle.value = selectedUrl;
-        elements.currentSourceUrlInputSingle.readOnly = false;
-        elements.currentSourceUrlInputSingle.focus();
-        elements.currentSourceUrlInputSingle.select();
-        elements.editSourceUrlBtn.textContent = '...';
-        elements.editSourceUrlBtn.style.background = '#28a745';
-        elements.editSourceUrlBtn.style.transform = 'scale(1.05)';
-      }
-    } else if (isSingleInputVisible) {
-      // Handle single input edit
-      const isReadOnly = elements.currentSourceUrlInputSingle.hasAttribute("readonly");
-      if (isReadOnly) {
-        elements.currentSourceUrlInputSingle.removeAttribute("readonly");
-        elements.currentSourceUrlInputSingle.style.background = "#fff";
-        elements.currentSourceUrlInputSingle.style.borderColor = "#1a73e8";
-        elements.currentSourceUrlInputSingle.style.boxShadow = "0 0 0 2px rgba(26, 115, 232, 0.2)";
-        elements.editSourceUrlBtn.textContent = "...";
-        elements.editSourceUrlBtn.style.background = "#28a745";
-        elements.editSourceUrlBtn.style.transform = "scale(1.05)";
-        elements.currentSourceUrlInputSingle.focus();
-      } else {
-        elements.currentSourceUrlInputSingle.setAttribute("readonly", true);
-        elements.currentSourceUrlInputSingle.style.background = "#f9f9f9";
-        elements.currentSourceUrlInputSingle.style.borderColor = "#ccc";
-        elements.currentSourceUrlInputSingle.style.boxShadow = "none";
-        elements.editSourceUrlBtn.textContent = "Edit";
-        elements.editSourceUrlBtn.style.background = "#13356e";
-        elements.editSourceUrlBtn.style.transform = "scale(1)";
-        
-        // Trigger DDL sync and screenshot refresh
-        syncDDLIndex1WithSourceUrls();
-        setTimeout(refreshScreenshot, 200);
-      }
-    }
-  });
-  
-  // Auto-save for single input when user finishes editing
-  elements.currentSourceUrlInputSingle.addEventListener('blur', () => {
-    if (!elements.currentSourceUrlInputSingle.readOnly) {
-      elements.currentSourceUrlInputSingle.readOnly = true;
-      elements.currentSourceUrlInputSingle.style.background = "#f9f9f9";
-      elements.currentSourceUrlInputSingle.style.borderColor = "#ccc";
-      elements.currentSourceUrlInputSingle.style.boxShadow = "none";
-      elements.editSourceUrlBtn.textContent = "Edit";
-      elements.editSourceUrlBtn.style.background = "#13356e";
-      elements.editSourceUrlBtn.style.transform = "scale(1)";
-      
-      // Auto-save edited URLs when user exits edit mode
-      console.log("Source URL blur event triggered - saving to local storage");
-      saveEditedUrlsForCurrentTab(
-        elements.currentSourceUrlInputSingle.value,
-        elements.currentM3u8UrlInput.value,
-        elements.websiteLanguage.value
-      );
-      
-      // Trigger DDL sync and screenshot refresh
-      syncDDLIndex1WithSourceUrls();
-      setTimeout(refreshScreenshot, 200);
-    }
-  });
-  
-  // Setup source URL dropdown change listener
-  elements.currentSourceUrlInput.addEventListener('change', () => {
-    // Auto-save when dropdown selection changes
-    console.log("Source URL dropdown changed - saving to local storage");
-    saveEditedUrlsForCurrentTab(
-      elements.currentSourceUrlInput.value,
-      elements.currentM3u8UrlInput.value,
-      elements.websiteLanguage.value
-    );
-    
-    syncDDLIndex1WithSourceUrls();
-    setTimeout(refreshScreenshot, 200);
-  });
+
+  // Setup source URL edit button (single textarea only)
+  createEditButtonHandler(elements.editSourceUrlBtn, elements.currentSourceUrlInput, "Source URL");
 }
 
 /**
@@ -961,6 +785,9 @@ function createEditButtonHandler(button, input, label) {
       
       // Focus the input
       input.focus();
+      if (input === elements.currentSourceUrlInput || input === elements.currentM3u8UrlInput) {
+        adjustTextareaRows(input, 1, 3);
+      }
       
       console.log(`✏️ ${label} entered edit mode`);
     } else {
@@ -975,8 +802,8 @@ function createEditButtonHandler(button, input, label) {
       
       console.log(`✅ ${label} updated:`, input.value);
 
-      // If this is the M3U8 URL or Source URL, sync DDL Index 1
-      if (input === elements.currentM3u8UrlInput || input === elements.currentSourceUrlInputSingle) {
+      // If this is the M3U8 URL or Source URL, sync DDL Index 
+      if (input === elements.currentM3u8UrlInput || input === elements.currentSourceUrlInput) {
         syncDDLIndex1WithSourceUrls();
       }
 
@@ -991,8 +818,7 @@ function createEditButtonHandler(button, input, label) {
       // Simulate button click to exit edit mode
       button.click();
       // Auto-save edited source url and m3u8 url when user exits edit mode
-      if (input === elements.currentSourceUrlInputSingle || 
-          input === elements.currentSourceUrlInput || 
+      if (input === elements.currentSourceUrlInput || 
           input === elements.currentM3u8UrlInput) {
           
         // Get the current source URL value (from whichever input is visible)
@@ -1006,12 +832,23 @@ function createEditButtonHandler(button, input, label) {
           elements.currentM3u8UrlInput.value,
           elements.websiteLanguage.value
         );
+        adjustTextareaRows(input, 1, 3);
       }
     }
   });
 }
 
 // ============ KEYWORD DEFAULT FUNCTIONALITY ============
+
+/**
+ * Dynamically adjust textarea rows based on non-empty line count
+ */
+function adjustTextareaRows(textarea, minRows = 1, maxRows = 3) {
+  if (!textarea) return;
+  const nonEmptyLines = (textarea.value || '').split("\n").filter(l => l.trim().length > 0).length;
+  const rows = Math.min(maxRows, Math.max(minRows, nonEmptyLines || 1));
+  textarea.rows = rows;
+}
 
 /**
  * Update keyword button visibility based on current default

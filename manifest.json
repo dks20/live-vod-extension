@@ -7,15 +7,16 @@
     "48": "icons/logo48.png",
     "128": "icons/logo128.png"
   },
-  "version": "1.0",
+  "version": "1.0.0",
   "host_permissions": [
-  "https://172.168.1.64/*"  
+  "<all_urls>" 
   ],
   "permissions": [
     "tabs",
     "activeTab",
     "storage",
-    "scripting"
+    "scripting",
+    "webRequest"    
   ],
   "background": {
     "service_worker": "background.js",
