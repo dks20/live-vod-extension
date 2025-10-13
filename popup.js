@@ -642,6 +642,8 @@ async function initializePopup() {
   console.log("🚀 Initializing popup...");
 
   try {
+    // Setup event listeners
+    setupEventListeners();
     // Initialize dropdowns
     initializeAllDropdowns();
 
@@ -661,8 +663,6 @@ async function initializePopup() {
     setupWordCounter('keywordInput', 50);
     setupWordCounter('noteInput', 50);
     
-    // Setup event listeners
-    setupEventListeners();
     
     
     // // Load saved URLs for current tab

@@ -70,18 +70,18 @@ async function collectMediaInfo(tabId,includeIframes= true, includeFlv=true) {
           }
 
           // 🎥 Collect FLV links
-          if(includeFlv){
-            console.log("-----------------------------------4");
-            if (window.dp && window.dp.options?.video?.url) {
-              const u = window.dp.options.video.url;
-              // if (u.includes(".m3u8")) hls = u;
-              if (u.includes(".flv")) flv = cleanUrl(u);
-            }
+          // if(includeFlv){
+          //   console.log("-----------------------------------4");
+          //   if (window.dp && window.dp.options?.video?.url) {
+          //     const u = window.dp.options.video.url;
+          //     // if (u.includes(".m3u8")) hls = u;
+          //     if (u.includes(".flv")) flv = cleanUrl(u);
+          //   }
       
-            const allScripts = [...document.querySelectorAll("script")].map(s => s.innerText).join("\n");
-            const match = allScripts.match(/https?:\/\/[^\s"']+\.(flv)[^"']*/);
-            if (match) flv = cleanUrl(match[0]);
-          }
+          //   const allScripts = [...document.querySelectorAll("script")].map(s => s.innerText).join("\n");
+          //   const match = allScripts.match(/https?:\/\/[^\s"']+\.(flv)[^"']*/);
+          //   if (match) flv = cleanUrl(match[0]);
+          // }
     
           return { iframes: source, language, hls, flv };
         },
@@ -97,22 +97,58 @@ async function collectMediaInfo(tabId,includeIframes= true, includeFlv=true) {
   
 
 
-  chrome.webRequest.onCompleted.addListener(async (details) => {
-    if (stopTracking || details.tabId !== activeTabId) return;
-    const url = details.url;
-    if (url.includes(".m3u8") || url.includes(".ts")) {
-      m3u8TsUrl = cleanUrl(url);
-      const data = await collectMediaInfo(details.tabId,true,false);
-      console.log("🎯 Media Info Found:", data.iframes,url);
-      iframes = data.iframes || [];
-      lastDetectedLang = data.language || null;
-      stopTracking = true;
-    }
-  }, { urls: ["<all_urls>"] },
-  []
-);
+chrome.webRequest.onCompleted.addListener(async (details) => {
+  if (stopTracking || details.tabId !== activeTabId) return;
+
+  const url = details.url;
+
+  // 🎯 If .m3u8 found → highest priority → stop immediately
+  if (url.includes(".m3u8")) {
+    m3u8TsUrl = cleanUrl(url);
+    const data = await collectMediaInfo(details.tabId, true, false);
+    console.log("🎯 Found .m3u8:", m3u8TsUrl);
+    iframes = data.iframes || [];
+    lastDetectedLang = data.language || null;
+    stopTracking = true;
+    return;
+  }
+
+  // 🎯 If .ts found first → wait 2–3 sec for .m3u8
+  if (url.includes(".ts")) {
+    const tsUrl = cleanUrl(url);
+    console.log("👀 Found .ts, waiting briefly for .m3u8...");
+
+    // Wait up to 2 seconds for a .m3u8 request
+    const foundM3u8 = await new Promise((resolve) => {
+      let seenM3u8 = false;
+
+      const timer = setTimeout(() => resolve(false), 2000); // 2s max wait
+
+      const listener = (d) => {
+        if (d.tabId === details.tabId && d.url.includes(".m3u8")) {
+          seenM3u8 = true;
+          clearTimeout(timer);
+          chrome.webRequest.onCompleted.removeListener(listener);
+          resolve(d.url);
+        }
+      };
+
+      chrome.webRequest.onCompleted.addListener(listener, { urls: ["<all_urls>"] });
+    });
+
+    // Use whichever we found
+    m3u8TsUrl = foundM3u8 ? cleanUrl(foundM3u8) : tsUrl;
+    const data = await collectMediaInfo(details.tabId, true, false);
+    console.log("🎯 Using stream:", m3u8TsUrl);
+    iframes = data.iframes || [];
+    lastDetectedLang = data.language || null;
+    stopTracking = true;
+  }
+
+}, { urls: ["<all_urls>"] }, []);
+
   
-  chrome.webRequest.onBeforeRequest.addListener(async (details) => {
+chrome.webRequest.onBeforeRequest.addListener(async (details) => {
     if (stopTracking || details.tabId !== activeTabId) return;
     const url = details.url;
     if (url.includes(".flv")) {
