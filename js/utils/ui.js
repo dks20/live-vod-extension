@@ -58,7 +58,7 @@ export function displaySuccessMessage(message, autoHideTime = 2000) {
   }
 
   loadingDiv.textContent = message;
-  loadingContainer.classList.add("alert-primary");
+  // loadingContainer.classList.add("alert-primary");
   loadingContainer.style.display = "block";
 
   // Auto-hide after specified time
@@ -86,6 +86,7 @@ export function displayLoadingErrorMessage(message, autoHideTime = 3000) {
   }
 
   loadingDiv.textContent = message;
+  loadingContainer.classList.remove("alert-primary"); // Remove success class
   loadingContainer.classList.add("alert-danger");
   loadingContainer.style.display = "block";
 
@@ -97,6 +98,27 @@ export function displayLoadingErrorMessage(message, autoHideTime = 3000) {
       loadingContainer.style.animation = "slideDown 0.3s ease-out";
     }, 300);
   }, autoHideTime);
+}
+
+
+/**
+ * Hide error container
+*/
+export function hideErrorContainer() {
+  const errorContainer = document.getElementById('error-container');
+  if (errorContainer) {
+    errorContainer.style.display = 'none';
+  }
+}
+
+/**
+ * Hide loading message
+*/
+export function hideLoadingMessage() {
+  const loadingContainer = document.getElementById("loading-container");
+  if (loadingContainer) {
+    loadingContainer.style.display = "none";
+  }
 }
 
 /**
@@ -137,41 +159,6 @@ export function setButtonState(button, { text, color, loading = false, shake = f
   }
 }
 
-/**
- * Hide error container
- */
-export function hideErrorContainer() {
-  const errorContainer = document.getElementById('error-container');
-  if (errorContainer) {
-    errorContainer.style.display = 'none';
-  }
-}
-
-/**
- * Show loading message
- */
-export function showLoadingMessage(message) {
-  const loadingContainer = document.getElementById("loading-container");
-  const loadingDiv = document.getElementById("loading-div");
-
-  if (!loadingContainer || !loadingDiv) {
-    console.warn('Loading container elements not found');
-    return;
-  }
-
-  loadingDiv.textContent = message;
-  loadingContainer.style.display = "block";
-}
-
-/**
- * Hide loading message
- */
-export function hideLoadingMessage() {
-  const loadingContainer = document.getElementById("loading-container");
-  if (loadingContainer) {
-    loadingContainer.style.display = "none";
-  }
-}
 
 // ✅ Clean URL helper — only removes query part if present
 export function cleanUrl(url) {

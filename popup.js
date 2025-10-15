@@ -16,6 +16,7 @@ import { displayErrorMessage as showError,
   displaySuccessMessage as showSuccess, 
   displayLoadingErrorMessage as showErrorMessage, 
   setButtonState,
+  hideLoadingMessage,
   hideErrorContainer 
 } from './js/utils/ui.js';
 import { 
@@ -74,6 +75,13 @@ async function checkLogin() {
     userId = cached.loginInfo.userId;
     document.getElementById('part2').style.display = 'block'
     document.getElementById('part1').style.display = 'block'
+    // Initialize dropdowns
+    initializeAllDropdowns();
+
+    //Setup event listeners
+    setupEventListeners();
+    
+    // Load cached dropdown data
     loadDropdownData(cached.dropdownData);
     return;
   }
@@ -102,6 +110,13 @@ async function checkLogin() {
         console.log('✅ Dropdown data loaded${dropdownResult.data}',dropdownResult.data);
         // Cache the data
         await cacheLoginData(userId, dropdownResult.data);
+        // Initialize dropdowns
+        initializeAllDropdowns();
+
+        //Setup event listeners
+        setupEventListeners();
+    
+        // Load Fresh dropdown data
         loadDropdownData(dropdownResult.data);
       } else {
         showError(`Failed to load dropdown data: ${dropdownResult.error}`);
@@ -115,8 +130,7 @@ async function checkLogin() {
       // if (loginResult.error) {
       //   showError(`❌ ${loginResult.error}`);
       // } else {
-        const loadingContainer = document.getElementById("loading-container");
-        loadingContainer.style.display = "none";
+        hideLoadingMessage()
         showError("❌ Please login to Mediascan first!");
       // }
     }
@@ -213,7 +227,7 @@ async function getUrlsFromPage() {
     if (elements.m3u8UrlContainer) elements.m3u8UrlContainer.style.display = "block";
     
     // Show DDL domain extraction button
-    showDDLButton();
+    document.getElementById("ddlDomainBtn").style.display = "inline-block";
 
     // Get current tab
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -247,69 +261,39 @@ async function getUrlsFromPage() {
     } 
 
     // 3️⃣ Ask BACKGROUND SCRIPT for media info
-    const data = await new Promise((resolve) => {
+    const data  = await new Promise((resolve) => {
       chrome.runtime.sendMessage({ action: "getCurrentStream", tabUrl: tab.url, tabId: tab.id }, (response) => {
         resolve(response || {});
       });
     });
-
+    
+    // Extract the actual media information from the response object
     console.log("📦 Received from background:", data);
+    // elements.currentM3u8UrlInput.value = mediaInfo.url ? mediaInfo.url : "No HLS URLs found";
 
-    const iframes = Array.isArray(data.iframes) ? data.iframes : [];
-    const hls = data.hls || null;
+    const iframe = data.iframeSrc || null;
+    const m3u8 = data.m3u8 || null;
+    const ts = data.ts || null;
     const flv = data.flv || null;
     const language = data.language || "Unknown";
 
     // showing website language
     if (elements.websiteLanguage) elements.websiteLanguage.value = language || "Unknown";
 
-    if (iframes.length > 0 || hls) {
+    if (m3u8 || ts ) {
       console.log("✅ Using HLS/iframe-based streaming");
       // Update form fields
-      elements.currentSourceUrlInput.value = iframes.length > 0 ? iframes.join("\n") : "No iframe URLs found";
+      elements.currentSourceUrlInput.value = iframe ? iframe: "No iframe URLs found";
       if (elements.editSourceUrlBtn) elements.editSourceUrlBtn.style.display = "inline-block";
         adjustTextareaRows(elements.currentSourceUrlInput, 1, 3);
 
-        elements.currentM3u8UrlInput.value = hls ? hls : "No HLS URLs found";
+        elements.currentM3u8UrlInput.value = m3u8 || ts  || "No HLS URLs found";
         adjustTextareaRows(elements.currentM3u8UrlInput, 1, 3);
 
-      } else if (flv) {
-        console.log("✅ Using FLV stream");
-        elements.currentSourceUrlInput.value = flv;
-        elements.currentM3u8UrlInput.value = "No HLS URLs found";
-    }else if (iframes.length === 0 && !hls && !flv) {
-        console.log("⚠️ No media found, retrying after reload...");
-
-        // Reload the tab once to re-trigger background listeners
-        await chrome.tabs.reload(tab.id, { bypassCache: false });
-
-        // Wait 2 seconds to let it stabilize
-        await new Promise(res => setTimeout(res, 2000));
-
-        // Ask background again
-        const retryData = await new Promise((resolve) => {
-          chrome.runtime.sendMessage(
-            { action: "getCurrentStream", tabUrl: tab.url, tabId: tab.id },
-            (response) => resolve(response || {})
-          );
-        });
-
-        console.log("🔁 Retried data:", retryData);
-
-        // Update data after retry
-        const retryIframes = Array.isArray(retryData.iframes) ? retryData.iframes : [];
-        const retryHls = retryData.hls || null;
-        const retryFlv = retryData.flv || null;
-
-        if (retryIframes.length > 0 || retryHls || retryFlv) {
-          elements.currentSourceUrlInput.value =
-          retryIframes.length > 0 ? retryIframes.join("\n") : (retryFlv || "No iframe URLs found");
-          elements.currentM3u8UrlInput.value = retryHls || "No HLS URLs found";
-        }else {
-          console.log("❌ Still no media URLs found after retry");
-          elements.currentSourceUrlInput.value = "No iframe or stream URLs found";
-          elements.currentM3u8UrlInput.value = "No HLS URLs found";
-        }
+    }else if (flv) {
+      console.log("✅ Using FLV stream");
+      elements.currentSourceUrlInput.value = flv;
+      elements.currentM3u8UrlInput.value = "No HLS URLs found";
     }else {
       console.log("❌ No media URLs found");
       elements.currentSourceUrlInput.value = "No iframe or stream URLs found";
@@ -584,13 +568,6 @@ function initializeDDLDomainExtraction() {
   }
 
   /**
-   * Show DDL button when Get URLs is clicked
-   */
-  function showDDLButton() {
-    ddlBtn.style.display = "inline-block";
-  }
-
-  /**
    * Extract domain from infringing URL and populate DDL Index 1
    */
   function extractDomainToDDL() {
@@ -628,8 +605,6 @@ function initializeDDLDomainExtraction() {
   // Initial button visibility check
   updateDDLButtonVisibility();
   
-  // Expose function globally
-  window.showDDLButton = showDDLButton;
 }
 
 
@@ -643,11 +618,11 @@ async function initializePopup() {
 
   try {
     // Setup event listeners
-    setupEventListeners();
-    // Initialize dropdowns
-    initializeAllDropdowns();
+    // setupEventListeners();
+    // // Initialize dropdowns
+    // initializeAllDropdowns();
 
-    // Check login and load data
+    // Check login and load data and setup event listeners
     await checkLogin();
   
     // Initialize default values
@@ -662,8 +637,6 @@ async function initializePopup() {
     // Setup word counters
     setupWordCounter('keywordInput', 50);
     setupWordCounter('noteInput', 50);
-    
-    
     
     // // Load saved URLs for current tab
     // await loadSavedUrls();

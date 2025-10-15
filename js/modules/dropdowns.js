@@ -9,7 +9,7 @@
  */
 
 import { DROPDOWN_TYPES, ELEMENT_IDS, CSS_CLASSES, SUCCESS_MESSAGES } from '../config.js';
-import { displaySuccessMessage } from '../utils/ui.js';
+import { displaySuccessMessage,displayLoadingErrorMessage,hideLoadingMessage } from '../utils/ui.js';
 import { saveDropdownDefaults, loadDropdownDefaults, deleteDropdownDefaults,checkIsNagraClient } from '../utils/storage.js';
 import { fetchAssets } from '../../api.js';
 
@@ -347,12 +347,14 @@ async function handleClientSelection(clientId,isSelected=false) {
   
   // Fetch assets using existing API function
   try {
+    displaySuccessMessage("Connecting to mediacScan to fetch assets...",0); 
     // changing cursor style and placeholder when waiting for assets
     assetState.searchBox.placeholder = "Loading assets...";
     assetState.searchBox.style = "cursor:not-allowed";
     const result = await fetchAssets(clientId);
     
     if (result.success && result.data) {
+        hideLoadingMessage()
         if(result.data.length>0){
           populateDropdown(DROPDOWN_TYPES.ASSET, result.data, 'id', 'name');
           console.log(`Found ${result.data.length} assets`);
@@ -369,6 +371,7 @@ async function handleClientSelection(clientId,isSelected=false) {
       // changing cursor style and placeholder when not able to fetch assets
       assetState.searchBox.placeholder = "Not able to fetch assets";
       assetState.searchBox.style = "cursor:not-allowed";
+      displayLoadingErrorMessage("Failed to fetch assets , check mediascan", 3000);
       console.error("Failed to fetch assets:", result.error);
     }
   } catch (error) {
