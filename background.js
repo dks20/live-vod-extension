@@ -16,7 +16,7 @@ const tabIdToLatest = new Map();
 import { cleanUrl } from "./js/utils/ui.js";
 
 // Case-insensitive regex for m3u8, ts, flv network requests
-const mediaRegex = /^(https?:\/\/[^#?]*\.(m3u8|ts|flv))(?:[#?].*)?$/i;
+const mediaRegex = /^(https?:\/\/[^#?]*\.(m3u8|ts|flv|mp4))(?:[#?].*)?$/i;
 
 function getExt(url) {
     try {
@@ -32,7 +32,7 @@ function getExt(url) {
 async function setLatestForTab(tabId, url, initiator = '') {
 	if (tabId < 0 || !url) return;
 	const ext = getExt(url);
-	if (!['m3u8', 'ts', 'flv'].includes(ext)) return;
+	if (!['m3u8', 'ts', 'flv', 'mp4'].includes(ext)) return;
 
   const cleaned = cleanUrl(url);
 	if (!cleaned) return;

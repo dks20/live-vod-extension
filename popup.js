@@ -29,7 +29,7 @@ import {
   loadKeywordDefault,
   deleteKeywordDefault
 } from './js/utils/storage.js';
-import { validateFormData, setupWordCounterForInput as setupWordCounter, countWordsInText } from './js/utils/validation.js';
+import { validateFormData, setupWordCounterForInput as setupWordCounter } from './js/utils/validation.js';
 import { 
   loadDropdownData, 
   initializeAllDropdowns, 
@@ -77,7 +77,7 @@ async function checkLogin() {
     document.getElementById('part1').style.display = 'block'
     // Initialize dropdowns
     initializeAllDropdowns();
-
+    
     //Setup event listeners
     setupEventListeners();
     
@@ -221,11 +221,20 @@ async function getUrlsFromPage() {
   try {
     console.log("🔍 Getting URLs from page...");
     
-    
     if (elements.infringingUrlContainer) elements.infringingUrlContainer.style.display = "block";
     if (elements.sourceUrlContainer) elements.sourceUrlContainer.style.display = "block";
     if (elements.m3u8UrlContainer) elements.m3u8UrlContainer.style.display = "block";
-    
+    //showing edit m3u8 url button
+    if (elements.editM3u8UrlBtn) elements.editM3u8UrlBtn.style.display = "inline-block";
+
+    //showing edit source url button
+    if (elements.editSourceUrlBtn) elements.editSourceUrlBtn.style.display = "inline-block";
+
+    // current values of the inputs
+    let sourceUrlValue = elements.currentSourceUrlInput.value;
+    let m3u8UrlValue = elements.currentM3u8UrlInput.value;
+
+                
     // Show DDL domain extraction button
     document.getElementById("ddlDomainBtn").style.display = "inline-block";
 
@@ -236,98 +245,101 @@ async function getUrlsFromPage() {
     
     // Check for saved edited URLs first
     const savedUrls = await loadEditedUrlsForCurrentTab();
+    try {
+      if (savedUrls) {
+        const clearCurrentUrlBtn = document.getElementById('clearCurrentUrlBtn');
+        if (clearCurrentUrlBtn) clearCurrentUrlBtn.style.display = "inline-block";
+        
+        // Restore saved values
+        if (elements.currentSourceUrlInput) {
+          elements.currentSourceUrlInput.value = savedUrls.sourceUrl && savedUrls.sourceUrl.length > 0 ? savedUrls.sourceUrl : "No iframe URLs found";
+          adjustTextareaRows(elements.currentSourceUrlInput, 1, 3);
+        }
+        
+        //showing m3u8 url
+        if (elements.currentM3u8UrlInput) {
+          elements.currentM3u8UrlInput.value = savedUrls.m3u8Url && savedUrls.m3u8Url.length > 0 ? savedUrls.m3u8Url : "No HLS URLs found";
+        }
+        
+        // showing website language
+        if (elements.websiteLanguage) elements.websiteLanguage.value = savedUrls.language || "Unknown";
+      
+        showSuccess("🔄 Restored your edited URLs!");
 
-    if (savedUrls) {
-      const clearCurrentUrlBtn = document.getElementById('clearCurrentUrlBtn');
-      if (clearCurrentUrlBtn) clearCurrentUrlBtn.style.display = "inline-block";
+        // Capture screenshot
+        await refreshScreenshot();
+
+        return;
+      } 
       
-      // Restore saved values
-      if (elements.currentSourceUrlInput) {
-        elements.currentSourceUrlInput.value = savedUrls.sourceUrl && savedUrls.sourceUrl.length > 0 ? savedUrls.sourceUrl : "No iframe URLs found";
-        if (elements.editSourceUrlBtn) elements.editSourceUrlBtn.style.display = "inline-block";
-        adjustTextareaRows(elements.currentSourceUrlInput, 1, 3);
-      }
+      // 3️⃣ Ask BACKGROUND SCRIPT for media info
+      const data  = await new Promise((resolve) => {
+        chrome.runtime.sendMessage({ action: "getCurrentStream", tabUrl: tab.url, tabId: tab.id }, (response) => {
+          resolve(response || {});
+        });
+      });
+    
+      // Extract the actual media information from the response object
+      console.log("📦 Received from background:", data);
       
-      //showing m3u8 url
-      if (elements.currentM3u8UrlInput) {
-        elements.currentM3u8UrlInput.value = savedUrls.m3u8Url && savedUrls.m3u8Url.length > 0 ? savedUrls.m3u8Url : "No HLS URLs found";
-      }
+      const iframe = data.iframeSrc || null;
+      const m3u8 = data.m3u8 || null;
+      const ts = data.ts || null;
+      const flv = data.flv || null;
+      const language = data.language || "Unknown";
       
       // showing website language
-      if (elements.websiteLanguage) elements.websiteLanguage.value = savedUrls.language || "Unknown";
-    
-      showSuccess("🔄 Restored your edited URLs!");
-      return;
-    } 
-
-    // 3️⃣ Ask BACKGROUND SCRIPT for media info
-    const data  = await new Promise((resolve) => {
-      chrome.runtime.sendMessage({ action: "getCurrentStream", tabUrl: tab.url, tabId: tab.id }, (response) => {
-        resolve(response || {});
-      });
-    });
-    
-    // Extract the actual media information from the response object
-    console.log("📦 Received from background:", data);
-    // elements.currentM3u8UrlInput.value = mediaInfo.url ? mediaInfo.url : "No HLS URLs found";
-
-    const iframe = data.iframeSrc || null;
-    const m3u8 = data.m3u8 || null;
-    const ts = data.ts || null;
-    const flv = data.flv || null;
-    const language = data.language || "Unknown";
-
-    // showing website language
-    if (elements.websiteLanguage) elements.websiteLanguage.value = language || "Unknown";
-
-    if (m3u8 || ts ) {
-      console.log("✅ Using HLS/iframe-based streaming");
-      // Update form fields
-      elements.currentSourceUrlInput.value = iframe ? iframe: "No iframe URLs found";
-      if (elements.editSourceUrlBtn) elements.editSourceUrlBtn.style.display = "inline-block";
+      if (elements.websiteLanguage) elements.websiteLanguage.value = language || "Unknown";
+      
+      if (m3u8 || ts ) {
+        console.log("✅ Using HLS/iframe-based streaming");
+        // Update form fields
+        elements.currentSourceUrlInput.value = iframe ? iframe: "No iframe URLs found";
         adjustTextareaRows(elements.currentSourceUrlInput, 1, 3);
 
         elements.currentM3u8UrlInput.value = m3u8 || ts  || "No HLS URLs found";
+        // elements.currentM3u8UrlInput.value = data.lastAny || "No HLS URLs found";
         adjustTextareaRows(elements.currentM3u8UrlInput, 1, 3);
 
-    }else if (flv) {
-      console.log("✅ Using FLV stream");
-      elements.currentSourceUrlInput.value = flv;
-      elements.currentM3u8UrlInput.value = "No HLS URLs found";
-    }else {
-      console.log("❌ No media URLs found");
-      elements.currentSourceUrlInput.value = "No iframe or stream URLs found";
-      elements.currentM3u8UrlInput.value = "No HLS URLs found";
+      }else if (flv) {
+        console.log("✅ Using FLV stream");
+        elements.currentSourceUrlInput.value = flv;
+        elements.currentM3u8UrlInput.value = "No HLS URLs found";
+      }else {
+        console.log("❌ No media URLs found");
+        elements.currentSourceUrlInput.value = "No iframe or stream URLs found";
+        elements.currentM3u8UrlInput.value = "No HLS URLs found";
+      }
+      
+      // Sync DDL Index 1 with updated URLs
+      syncDDLIndex1WithSourceUrls();
+      
+      
+      if (sourceUrlValue !== elements.currentSourceUrlInput.value 
+        ||  m3u8UrlValue !== elements.currentM3u8UrlInput.value) {
+          // Capture screenshot
+          await refreshScreenshot();
+        }
+    }catch (error) {  
+    console.error("❌ Failed to restore saved URLs:", error); 
     }
-
-    //showing edit m3u8 url button
-    if (elements.editM3u8UrlBtn) elements.editM3u8UrlBtn.style.display = "inline-block";
-
-    //showing edit source url button
-    if (elements.editSourceUrlBtn) elements.editSourceUrlBtn.style.display = "inline-block";
-
-    // Sync DDL Index 1 with updated URLs
-    syncDDLIndex1WithSourceUrls();
-
-    // Capture screenshot
-    await refreshScreenshot();
 
   } catch (error) {
     console.error("❌ Error getting URLs:", error);
     elements.currentSourceUrlInput.value = "No Source URLs found";
     // populateSourceUrls([]); // Show "No iframe URLs found" message
     
-    const currentM3u8UrlInput = document.getElementById('currentM3u8UrlInput');
-    if (currentM3u8UrlInput) { currentM3u8UrlInput.value = "Error fetching URLs"; }
+    // const currentM3u8UrlInput = document.getElementById('currentM3u8UrlInput');
+    if (elements.currentM3u8UrlInput) { elements.currentM3u8UrlInput.value = "Error fetching URLs"; }
     
-    const websiteLanguage = document.getElementById('websiteLanguage');
-    if (websiteLanguage) websiteLanguage.value = "Unknown";
+    // const websiteLanguage = document.getElementById('websiteLanguage');
+    if (elements.websiteLanguage) elements.websiteLanguage.value = "Unknown";
     
-    const infringingUrlContainer = document.getElementById('infringingUrlContainer');
-    if (infringingUrlContainer) infringingUrlContainer.style.display = "block";
+    // const infringingUrlContainer = document.getElementById('infringingUrlContainer');
+    if (elements.infringingUrlContainer) elements.infringingUrlContainer.style.display = "block";
     
-    const currentInfringingUrlInput = document.getElementById('currentInfringingUrlInput');
-    if (currentInfringingUrlInput) currentInfringingUrlInput.value = "Unable to fetch";
+    // const currentInfringingUrlInput = document.getElementById('currentInfringingUrlInput');
+    if (elements.currentInfringingUrlInput) elements.currentInfringingUrlInput.value = "Unable to fetch";
 
     // Clear DDL Index 1 on error
     const ddlInput1 = document.getElementById("ddlInput1");
