@@ -45,6 +45,7 @@
       <!-- Infringing URL -->
       <div id="infringingUrlContainer" style="display: none; margin-top: 10px; position: relative;">
         <button id="clearCurrentUrlBtn">Clear Url</button>
+        
         <label for="currentInfringingUrlInput" style="font-weight:bold; display:block; margin-bottom:4px;">Linking
           URL<span style="color: red; margin-left: 2px;">*</span></label>
         <div style="display: flex; align-items: center;">
@@ -246,10 +247,35 @@
         <label class="user-label">DDL Index 3</label>
       </div>
 
-      <!-- Screenshot -->
-      <h3 style="margin-top:20px;">Current Tab Screenshot</h3>
-      <img id="screenshotPreview" style="max-width:100%; display:none;" />
+      <!-- YouTube Container -->
+      <div id="youtube-section" style="margin-top: 10px; width: 100%; display: none;">
+        
+        <!-- Toggle Row -->
+          <div class="toggle-row">
+            <button id="checkStatusBtn">Check Status</button>
+            <div style="display: flex; align-items: center; gap: 6px;">
+              <label id="toggle-label">Report all</label>
+              <label class="switch">
+                <input type="checkbox" id="reportToggle">
+                <span class="slider"></span>
+              </label>
+            </div>
+          </div>  
 
+        <!-- YouTube URL List -->
+        <div class="url-box" id="youtube-url-list" contenteditable="true">
+        </div>
+      </div>
+
+      <!-- Screenshot -->
+      <!-- <h3 style="margin-top:20px;">Current Tab Screenshot</h3>
+      <img id="screenshotPreview" style="max-width:100%; display:none;" /> -->
+      <div id="screenshotSection">
+         <h3>Current Tab Screenshot</h3>
+         <img id="screenshotPreview" style="margin-top: 5px; max-width:100%; display:none;" />
+      </div>
+
+      
       <!-- Save Button -->
       <div style="margin-top: 20px; border-top: 1px solid #e9ecef; padding-top: 12px;">
         <button class="btn btn-primary" id="sendToMediaScan" style="width: 100%;">Send To Mediascan</button>
@@ -265,12 +291,3 @@
 
 </html>
 
-
-
-
-
-
-
-<!-- AWS_ACCESS_KEY_ID=YOUR_ACCESS_KEY
-AWS_SECRET_ACCESS_KEY=YOUR_SECRET_KEY
-AWS_DEFAULT_REGION=us-east-1 -->

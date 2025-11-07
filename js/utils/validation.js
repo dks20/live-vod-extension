@@ -8,7 +8,7 @@
  * - Client-specific validation rules
  */
 
-import { REQUIRED_FORM_FIELDS, INVALID_SOURCE_URL_VALUES } from '../config.js';
+import { REQUIRED_FORM_FIELDS_FOR_SPORTS,REQUIRED_FORM_FIELDS_FOR_YOUTUBE, INVALID_SOURCE_URL_VALUES } from '../config.js';
 import { checkIsNagraClient } from './storage.js';
 
 /**
@@ -78,59 +78,69 @@ function isValidUrlOrDomain(text) {
  * @returns {Array} returns.missingFields - List of missing required fields
  * @returns {Array} returns.invalidFields - List of fields with validation errors
  */
-export async function validateFormData(formData) {
+export async function validateFormData(formData , platform="default") {
   const missingFields = [];
   const invalidFields = [];
 
-  // Step 1: Check all required fields are present and not empty
-  for (const field of REQUIRED_FORM_FIELDS) {
-    if (!formData[field] || formData[field].toString().trim() === "") {
-      missingFields.push(field);
+  if (platform==="youtube"){
+    console.log("Validating for YouTube platform");
+    for (const field of REQUIRED_FORM_FIELDS_FOR_YOUTUBE) {
+      if (!formData[field] || formData[field].toString().trim() === "") {
+        missingFields.push(field);
+      }
     }
-  }
 
-  // Step 2: Validate URL fields
-  const sourceUrl = formData.sourceUrl;
-  if (sourceUrl && INVALID_SOURCE_URL_VALUES.includes(sourceUrl)) {
-    invalidFields.push({
-      field: 'sourceUrl',
-      message: 'Source URL is invalid. Please ensure valid iframe URLs are found on the page.'
-    });
+  } else if (platform==="default"){
+      console.log("Validating for Sports platform");
+      // Step 1: Check all required fields are present and not empty
+      for (const field of REQUIRED_FORM_FIELDS_FOR_SPORTS) {
+        if (!formData[field] || formData[field].toString().trim() === "") {
+          missingFields.push(field);
+        }
+      }
+    
+      // Step 2: Validate URL fields
+      const sourceUrl = formData.sourceUrl;
+      if (sourceUrl && INVALID_SOURCE_URL_VALUES.includes(sourceUrl)) {
+        invalidFields.push({
+          field: 'sourceUrl',
+          message: 'Source URL is invalid. Please ensure valid iframe URLs are found on the page.'
+        });
+      }
+      
+      // Validate URL format for source URL
+      if (sourceUrl && !invalidFields.some(f => f.field === 'sourceUrl')) {
+        console.log("🔗 Validating Source URL:", sourceUrl);
+        if (!isValidUrlOrDomain(sourceUrl.trim())) {
+          console.log("❌ Source URL validation failed");
+          invalidFields.push({
+            field: 'sourceUrl',
+            message: 'Source URL is invalid. Please check the format.'
+          });
+        } else {
+          console.log("✅ Source URL validation passed");
+        }
+      }
+      console.log("formData.client", formData.clientId);
+      const isNagra = await checkIsNagraClient(formData.clientId);
+      const ddlIndex1 = formData.ddlIndex1;
+      if (isNagra && !formData.ddlIndex1.toString().trim()) {
+        missingFields.push('ddlIndex1');
+      }
+      // Validate DDL Index 1 (only if not empty)
+      if (ddlIndex1 && ddlIndex1.toString().trim() && !invalidFields.some(f => f.field === 'ddlIndex1')) {
+        console.log("🔗 Validating DDL Index 1:", ddlIndex1);
+        if (!isValidUrlOrDomain(ddlIndex1.toString().trim())) {
+          console.log("❌ DDL Index 1 validation failed");
+          invalidFields.push({
+            field: 'ddlIndex1',
+            message: 'DDL Index 1 is invalid. Please check the format.'
+          });
+        } else {
+          console.log("✅ DDL Index 1 validation passed");
+        }
+      }
   }
-  
-  // Validate URL format for source URL
-  if (sourceUrl && !invalidFields.some(f => f.field === 'sourceUrl')) {
-    console.log("🔗 Validating Source URL:", sourceUrl);
-    if (!isValidUrlOrDomain(sourceUrl.trim())) {
-      console.log("❌ Source URL validation failed");
-      invalidFields.push({
-        field: 'sourceUrl',
-        message: 'Source URL is invalid. Please check the format.'
-      });
-    } else {
-      console.log("✅ Source URL validation passed");
-    }
-  }
-  console.log("formData.client", formData.clientId);
-  const isNagra = await checkIsNagraClient(formData.clientId);
-  const ddlIndex1 = formData.ddlIndex1;
-  if (isNagra && !formData.ddlIndex1.toString().trim()) {
-    missingFields.push('ddlIndex1');
-  }
-  // Validate DDL Index 1 (only if not empty)
-  if (ddlIndex1 && ddlIndex1.toString().trim() && !invalidFields.some(f => f.field === 'ddlIndex1')) {
-    console.log("🔗 Validating DDL Index 1:", ddlIndex1);
-    if (!isValidUrlOrDomain(ddlIndex1.toString().trim())) {
-      console.log("❌ DDL Index 1 validation failed");
-      invalidFields.push({
-        field: 'ddlIndex1',
-        message: 'DDL Index 1 is invalid. Please check the format.'
-      });
-    } else {
-      console.log("✅ DDL Index 1 validation passed");
-    }
-  }
-  
 
   return {
     isValid: missingFields.length === 0 && invalidFields.length === 0,

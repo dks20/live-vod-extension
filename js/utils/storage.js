@@ -58,6 +58,18 @@ export async function cacheLoginData(userId, dropdownData) {
   }
 }
 
+export async function getYoutubeUrls() {
+  try {
+    //  Retrieve youtube urls from Chrome local storage
+    const cached = await chrome.storage.local.get(["youtube_urls"]);
+    console.log("here are the cached urls", cached);
+    return cached.youtube_urls || [];
+  } catch (error) {
+    console.error("❌ Failed to clear cached data:", error);
+    return null;
+  }
+}
+
 /**
  * Save edited URLs for current tab
  */
@@ -250,4 +262,226 @@ export async function checkIsNagraClient(clientId) {
 
   // Return the boolean or false if client not found
   return client ? client.isNagraClient : false;
+}
+
+
+// ===================================IndexedDb Config================================
+
+const DB_NAME = "AllUrlsAutomationDB";
+const DB_VERSION = 4; // bump version when changing structure
+const PLATFORMS = ["youtube", "instagram", "twitter"];
+
+// Store name helper
+export function getStoreName(platform) {
+  return `${platform}_jobs`;
+}
+
+// Keep one open connection for reuse
+let dbPromise = null;
+
+// ---------- OPEN DB ----------
+export function openDB() {
+  if (dbPromise) return dbPromise;
+
+  console.log("🟢 Opening IndexedDB...");
+  dbPromise = new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+
+    request.onupgradeneeded = (event) => {
+      const db = event.target.result;
+      console.log("🆕 onupgradeneeded: creating stores...");
+
+      for (const platform of PLATFORMS) {
+        const storeName = getStoreName(platform);
+        if (!db.objectStoreNames.contains(storeName)) {
+          console.log("🧱 Creating store:", storeName);
+          const store = db.createObjectStore(storeName, { keyPath: "url" });
+          store.createIndex("status", "status");
+          store.createIndex("checked", "checked");
+        }
+      }
+    };
+
+    request.onsuccess = (event) => {
+      console.log("✅ IndexedDB opened successfully:", DB_NAME);
+      resolve(event.target.result);
+    };
+
+    request.onerror = (event) => {
+      console.error("❌ IndexedDB open failed:", event.target.error);
+      reject(event.target.error);
+    };
+  });
+
+  return dbPromise;
+}
+
+
+
+// Add a new URL record
+// --- Add a job ---
+export async function addJob(url, platform = "youtube") {
+  const db = await openDB();
+  const tx = db.transaction(getStoreName(platform), "readwrite");
+  const store = tx.objectStore(getStoreName(platform));
+
+  const job = {
+    url,
+    platform,
+    status: "pending",
+    checked: false,
+    retryCount: 0,
+    error: null,
+    createdAt: Date.now()
+  };
+
+  return new Promise((resolve, reject) => {
+    const request = store.add(job);
+    request.onsuccess = () => {
+      console.log("✅ Added new job:", job);
+      resolve(job);
+    };
+    request.onerror = (event) => {
+      console.error("❌ Failed to add job:", event.target.error);
+      reject(event.target.error);
+    };
+  });
+}
+
+// ---------- CHECK IF JOB EXISTS ----------
+export async function jobExists(url, platform = "youtube") {
+  const db = await openDB();
+  const tx = db.transaction(getStoreName(platform), "readonly");
+  const store = tx.objectStore(getStoreName(platform));
+
+  return new Promise((resolve, reject) => {
+    const req = store.get(url);
+    req.onsuccess = () => resolve(!!req.result);
+    req.onerror = (e) => reject(e.target.error);
+  });
+}
+
+// ---------- GET ALL JOBS ----------
+export async function getAllJobs(platform) {
+  const db = await openDB();
+  const tx = db.transaction(getStoreName(platform), "readonly");
+  const store = tx.objectStore(getStoreName(platform));
+
+  return new Promise((resolve, reject) => {
+    const request = store.getAll();
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = (event) => reject(event.target.error);
+  });
+}
+
+// ---------- UPDATE JOB ----------
+export async function updateJob(url, platform, updates) {
+  const db = await openDB();
+  const tx = db.transaction(getStoreName(platform), "readwrite");
+  const store = tx.objectStore(getStoreName(platform));
+
+  const getReq = store.get(url);
+  getReq.onsuccess = () => {
+    const job = getReq.result;
+    if (!job) return;
+    Object.assign(job, updates, { lastUpdated: Date.now() });
+    store.put(job);
+    console.log("🔄 Updated job:", job);
+  };
+  getReq.onerror = (e) => console.error("❌ Update failed:", e.target.error);
+}
+
+// ---------- STORE SCREENSHOT BLOB ----------
+export async function storeScreenshotBlob(url, platform, blob) {
+  const db = await openDB();
+  const storeName = getStoreName(platform);
+  const tx = db.transaction(storeName, "readwrite");
+  const store = tx.objectStore(storeName);
+
+  return new Promise((resolve, reject) => {
+    const getReq = store.get(url);
+    getReq.onsuccess = () => {
+      const job = getReq.result;
+      if (!job) return reject(`Job not found for ${url}`);
+      job.screenshotBlob = blob;
+      job.status = "captured";
+      job.lastUpdated = Date.now();
+      const putReq = store.put(job);
+      putReq.onsuccess = () => {
+        console.log(`🖼️ Screenshot stored for ${url}`);
+        resolve(true);
+      };
+      putReq.onerror = (e) => reject(e.target.error);
+    };
+    getReq.onerror = (e) => reject(e.target.error);
+  });
+}
+
+// ---------- GET SCREENSHOT BLOB ----------
+export async function getScreenshotBlob(url, platform) {
+  const db = await openDB();
+  const storeName = getStoreName(platform);
+  const tx = db.transaction(storeName, "readonly");
+  const store = tx.objectStore(storeName);
+
+  return new Promise((resolve, reject) => {
+    const req = store.get(url);
+    req.onsuccess = () => {
+      const job = req.result;
+      if (!job || !job.screenshotBlob) return resolve(null);
+      resolve(job.screenshotBlob);
+    };
+    req.onerror = (e) => reject(e.target.error);
+  });
+}
+
+
+// ---------- DELETE JOB ----------
+export async function deleteJob(url, platform = "youtube") {
+  try {
+    const db = await openDB();
+    const storeName = getStoreName(platform);
+    const tx = db.transaction(storeName, "readwrite");
+    const store = tx.objectStore(storeName);
+
+    return new Promise((resolve, reject) => {
+      const request = store.delete(url);
+
+      request.onsuccess = () => {
+        console.log(`🗑️ Deleted job (${platform}):`, url);
+        resolve(true);
+      };
+
+      request.onerror = (event) => {
+        console.error("❌ Failed to delete job:", event.target.error);
+        reject(event.target.error);
+      };
+    });
+  } catch (err) {
+    console.error("💥 Error in deleteJob:", err);
+    throw err;
+  }
+}
+
+
+// ---------- GET NEXT PENDING ----------
+export async function getNextPendingJobs(platform, limit = 5) {
+  const db = await openDB();
+  const tx = db.transaction(getStoreName(platform), "readonly");
+  const store = tx.objectStore(getStoreName(platform));
+  const index = store.index("status");
+
+  const jobs = [];
+  const request = index.openCursor(IDBKeyRange.only("pending"));
+  return new Promise((resolve) => {
+    request.onsuccess = (event) => {
+      const cursor = event.target.result;
+      if (cursor && jobs.length < limit) {
+        jobs.push(cursor.value);
+        cursor.continue();
+      } else {
+        resolve(jobs);
+      }
+    };
+  });
 }

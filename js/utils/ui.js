@@ -160,6 +160,48 @@ export function setButtonState(button, { text, color, loading = false, shake = f
 }
 
 
+/**
+ * Add text overlay to screenshot
+ */
+export async function addTextOverlay(screenshot, overlayText) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = img.width;
+      canvas.height = img.height;
+
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0);
+
+      // Text styling
+      ctx.font = "16px Arial";
+      ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
+      ctx.textBaseline = "top";
+
+      const lines = overlayText.split("\n");
+      const padding = 8;
+      const lineHeight = 20;
+      const boxWidth = Math.max(...lines.map(line => ctx.measureText(line).width)) + padding * 2;
+      const boxHeight = lines.length * lineHeight + padding * 2;
+
+      // Draw background
+      ctx.fillRect(10, 10, boxWidth, boxHeight);
+
+      // Draw text
+      ctx.fillStyle = "white";
+      lines.forEach((line, index) => {
+        ctx.fillText(line, 10 + padding, 10 + padding + index * lineHeight);
+      });
+
+      resolve(canvas.toDataURL("image/png"));
+    };
+    img.onerror = reject;
+    img.src = screenshot;
+  });
+}
+
+
 // ✅ Clean URL helper — only removes query part if present
 export function cleanUrl(url) {
           if (!url || typeof url !== "string") return null;

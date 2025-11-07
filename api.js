@@ -24,7 +24,7 @@ const API_ENDPOINT = '172.168.1.64';
  * @returns {string} returns.userId - User ID if logged in
  * @returns {string} returns.message - Status message from server
  */
-async function checkLoginStatus() {
+export async function checkLoginStatus() {
   try {
     console.log("🔐 Checking login status...");
     
@@ -62,7 +62,7 @@ async function checkLoginStatus() {
 /**
  * Fetch all dropdown data (clients, channels, countries, etc.)
  */
-async function fetchDropdownData() {
+export async function fetchDropdownData() {
   try {
     console.log("📡 Fetching dropdown data...");
 
@@ -112,7 +112,7 @@ async function fetchDropdownData() {
 /**
  * Fetch assets for a specific client
  */
-async function fetchAssets(clientId) {
+export async function fetchAssets(clientId) {
   try {
     console.log(`📡 Getting assets for client: ${clientId}`);
 
@@ -147,10 +147,9 @@ async function fetchAssets(clientId) {
 /**
  * Submit discovery data with screenshot
  */
-async function submitDiscoveryData(formData, screenshotBase64) {
+export async function submitDiscoveryData(formData, screenshotBase64,currentPage) {
   try {
-    console.log("📤 Submitting discovery data...");
-    console.log("formData---------------", formData.ddlIndex1);
+    console.log("📤 Submitting discovery data...",formData,screenshotBase64);
 
     // Convert base64 to blob and create file
     const blob = convertBase64ToBlob(screenshotBase64);
@@ -167,10 +166,21 @@ async function submitDiscoveryData(formData, screenshotBase64) {
       submitData.append(key, value);
     });
 
-    const response = await fetch(`https://${API_ENDPOINT}/api/discovery/save`, {
-      method: "POST",
-      body: submitData
-    });
+    console.log("📤 Submitting discovery data...",submitData);
+
+    var response = null;
+
+    if (currentPage == "youtube" || currentPage == "facebook"){
+      response = await fetch(`https://${API_ENDPOINT}/api/saveURLs/${currentPage}`, {
+                 method: 'POST',
+                 body: submitData
+      });
+    }else{ 
+      response = await fetch(`https://${API_ENDPOINT}/api/discovery/save`, {
+        method: "POST",
+        body: submitData
+      });
+    }
 
     console.log("📩 Backend Response:", response);
 
@@ -210,7 +220,30 @@ async function submitDiscoveryData(formData, screenshotBase64) {
   }
 }
 
-// Export API functions as ES6 module
-export { checkLoginStatus, fetchDropdownData, fetchAssets, submitDiscoveryData };
+export const saveURLsToServer = async (formData , platform) => {
+        console.log("Uploading file to server...................." , formData );
+        try {
+            // const response = await fetch(`https://${API_ENDPOINT}/api/saveURLs/${platform}`, {
+            const response = await fetch("https://webhook.site/d31711bc-879a-4056-9e3c-e6142115f170",{
+                method: 'POST',
+                body: formData
+            });
+            console.log("Response from saveURLs API:", response);
+            const res = await response.json();
+            console.log("Response from saveURLs API:", res);
+            return res
+            // console.log(res);
+            // const savedUrls = Array.from(res.data.successUrls);
+            // const failedUrls = Array.from(res.data.failedUrls);
+            // let columns = Array.from(res.data.columns);
+        } catch (error) {
+            console.error('Error uploading file:', error);
+            return {errorMessage: error}
+        }  
+}
 
-console.log("✅ API module loaded - 4 API functions exported");
+
+// // Export API functions as ES6 module
+// export { checkLoginStatus, fetchDropdownData, fetchAssets, submitDiscoveryData };
+
+// console.log("✅ API module loaded - 4 API functions exported");

@@ -1,8 +1,27 @@
-// content.tracker.js - Probe helper for attributing -1 tabId network requests
 // Responds to background with whether a URL likely belongs to this tab
-
 // Optional: keep a small set of seen media URLs if you also instrument page-level fetch/XHR/Hls
 const seenMedia = new Set();
+
+console.log("Content script is running");
+console.log("Content script is running on:", window.location.href);
+
+if (document.readyState === "loading") {
+  console.log("Document is loading",document.readyState);
+  document.addEventListener("DOMContentLoaded",isYoutubePage);
+} else {
+  console.log("Document is loaded",document.readyState);
+//   initEmailSearch();
+}
+
+function isYoutubePage() {
+  if (window.location.href.includes("youtube.com")) {
+    console.log("Youtube page detected.");
+    initYouTubeCaptureButtons(); // initial call for already-loaded videos
+    // searchInterval = setInterval(addCaptureButtons, 500); // Check every 500ms
+  }else {
+    console.log("Not a Youtube page.");
+  }
+}
 
 function pageOrIframeMatchesInitiator(initiator) {
     try {
@@ -18,7 +37,6 @@ function pageOrIframeMatchesInitiator(initiator) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (!message || !message.command) return;
     if (message.command === 'probeMediaUrl') {
         const { url, initiator } = message;
         let match = false;
@@ -26,7 +44,173 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (!match && initiator) match = pageOrIframeMatchesInitiator(initiator);
         sendResponse({ match });
     }
+    // ✅ Part 2 — YouTube Capture Button Injection
+    if (message.action === 'youtube') {
+        console.log("🎬 Injecting YouTube capture buttons...");
+        initYouTubeCaptureButtons();
+        sendResponse({ status: "injection started" });
+    }
     // return true only if planning async sendResponse
 });
 
+// ✅ Track processed video cards to prevent duplicate buttons
+const processedCards = new WeakSet();
 
+function initYouTubeCaptureButtons() {
+  console.log("🚀 Initializing YouTube Capture Button system...");
+  addCaptureButtons(); // For initial load
+  observeYouTubeDOM(); // Keep watching for dynamically loaded videos
+}
+
+async function addCaptureButtons() {
+  console.log("🔍 Scanning for YouTube video cards to add Capture buttons...");
+  const cards = document.querySelectorAll(
+    ".yt-lockup-view-model , div#dismissible.ytd-video-renderer , ytm-shorts-lockup-view-model , #dismissible.ytd-grid-video-renderer , div#playlist-items.ytd-playlist-panel-video-renderer"
+  );
+
+  console.log(`Found ${cards.length} video cards.`);
+
+  cards.forEach(card => {
+    if (processedCards.has(card)) return; // already injected
+
+    const link = card.querySelector("a[href^='/watch'], a[href^='/shorts']");
+    if (!link) return;
+
+
+    const btn = document.createElement("button");
+    btn.textContent = "Capture";
+    btn.className = "yt-capture-btn";
+    btn.style.cssText = `
+      position: absolute;
+      bottom: 6px;
+      right: 6px;
+      padding: 2px 6px;
+      background: #ff0000;
+      color: white;
+      border: none;
+      border-radius: 3px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      z-index: 10;
+    `;
+
+    card.style.position = "relative";
+    card.appendChild(btn);
+    processedCards.add(card); // ✅ mark as done
+
+    btn.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+
+    const videoUrl = "https://www.youtube.com" + link.getAttribute("href");
+    console.log("🎥 Capture clicked:", videoUrl);
+
+    // --- Store the original button state for resetting ---
+    const originalText = btn.textContent;
+    const originalBackground = btn.style.background;
+
+      try {
+          
+        const response = await chrome.runtime.sendMessage(
+          { type: "SAVE_JOB", url: videoUrl, platform: "youtube" }
+        )
+        console.log("Response from background:", response);
+
+        if (response?.status === "exists") {
+          alert("This URL is already saved.");
+        } else if (response?.status === "limit") {
+          alert("You’ve reached the limit of saved URLs for this platform.");
+        } else if (response?.status === "ok") {
+          btn.textContent = "Saved!";
+          btn.style.background = "#28a745";
+        } else {
+          // throw new Error("Unknown response");
+          console.error("❌ Error saving job:");
+          btn.textContent = "Error!";
+          btn.style.background = "#dc3545";
+        }
+
+        // Reset button after  seconds
+        setTimeout(() => {
+          btn.textContent = originalText;
+          btn.style.background = originalBackground;
+        }, 1000);
+
+      } catch (error) {
+          console.error("Error saving URL to local storage:", error);
+          
+          // --- Error Feedback ---
+          btn.textContent = "Error!";
+          btn.style.background = "#dc3545"; // Darker red / Error red
+
+          // Reset button after 1 seconds
+          setTimeout(() => {
+              btn.textContent = originalText;
+              btn.style.background = originalBackground;
+          }, 1000);
+      }
+    });
+  });
+}
+
+
+// 👀 Observe YouTube DOM changes
+function observeYouTubeDOM() {
+  let timeoutId = null;
+
+  const observer = new MutationObserver(() => {
+    // debounce — wait a bit before re-checking
+    clearTimeout(timeoutId);
+    timeoutId = setTimeout(() => {
+      addCaptureButtons();
+    }, 500);
+  });
+
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true
+  });
+
+  console.log("🔍 YouTube MutationObserver started");
+}
+
+
+
+
+// // 1. Get the current list from storage
+          // const result = await chrome.storage.local.get([storageKey]);
+          
+          // // 2. Initialize an empty array if it doesn't exist
+          // let urls = result[storageKey] || [];
+
+          // // --- New Check 1: Check for Duplicates ---
+          // if (urls.some(item => item.url === videoUrl)) {
+          //   alert("This URL is already saved.");
+          //   return;
+          // }
+
+          // // --- New Check 2: Check if the list is full ---
+          // if (urls.length >= maxUrls) {
+          //     alert("You have reached the maximum limit of saved URLs");
+          //     return; // Stop execution
+          // }
+          
+          // // --- If all checks pass, add the URL ---
+          // // 4. Add the new URL to the end of the list with status
+          // urls.push({ url: videoUrl, status: "pending" });
+          
+          // // 5. Save the updated list back to storage
+          // await chrome.storage.local.set({ [storageKey]: urls });
+
+          // console.log("✅ URL saved. Current list:", urls);
+
+          // // --- Success Feedback ---
+          // btn.textContent = "Saved!";
+          // btn.style.background = "#28a745"; // Green
+
+        // const response = await chrome.runtime.sendMessage({
+        //   type: "SAVE_JOB",
+        //   url: videoUrl,
+        //   platform,
+        // });

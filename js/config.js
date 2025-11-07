@@ -5,10 +5,15 @@
  */
 
 // Required form fields for validation
-export const REQUIRED_FORM_FIELDS = [
+export const REQUIRED_FORM_FIELDS_FOR_SPORTS = [
   'userId', 'clientId', 'assetId', 'tvChannelId', 'countryId', 
   'searchEngineId', 'languageId', 'infringementId', 'clientShare',
   'infringingUrl', 'sourceUrl', 'keyword'
+];
+export const REQUIRED_FORM_FIELDS_FOR_YOUTUBE = [
+  'userId', 'clientId', 'assetId',  'countryId', 
+   'languageId', 'infringementId', 'clientShare',
+   'keyword'
 ];
 
 // Invalid source URL values that should trigger validation errors
@@ -28,11 +33,11 @@ export const DROPDOWN_TYPES = {
   CLIENT_SHARE: 'clientShare' // Client share (Yes/No) dropdown
 };
 
-// DOM element IDs used in dropdown functionality
-export const ELEMENT_IDS = {
-  MARK_DEFAULT_BTN: 'markDefaultBtn',   // Mark default button
-  DELETE_DEFAULT_BTN: 'deleteDefaultBtn' // Delete default button
-};
+// // DOM element IDs used in dropdown functionality
+// export const ELEMENT_IDS = {
+//   MARK_DEFAULT_BTN: 'markDefaultBtn',   // Mark default button
+//   DELETE_DEFAULT_BTN: 'deleteDefaultBtn' // Delete default button
+// };
 
 // CSS class names used for dropdown styling and state management
 export const CSS_CLASSES = {

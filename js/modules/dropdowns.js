@@ -8,7 +8,7 @@
  * - Client-specific validation (Nagra clients)
  */
 
-import { DROPDOWN_TYPES, ELEMENT_IDS, CSS_CLASSES, SUCCESS_MESSAGES } from '../config.js';
+import { DROPDOWN_TYPES, CSS_CLASSES, SUCCESS_MESSAGES } from '../config.js';
 import { displaySuccessMessage,displayLoadingErrorMessage,hideLoadingMessage } from '../utils/ui.js';
 import { saveDropdownDefaults, loadDropdownDefaults, deleteDropdownDefaults,checkIsNagraClient } from '../utils/storage.js';
 import { fetchAssets } from '../../api.js';
@@ -27,6 +27,8 @@ const selectedValues = {
   infringement: null,  // Selected infringement type ID
   clientShare: null    // Selected client share (yes/no)
 };
+
+
 
 /**
  * Load dropdown data into all dropdowns
@@ -61,7 +63,7 @@ export function initializeAllDropdowns() {
   document.querySelectorAll(".dropdown-container").forEach(container => {
     const type = container.dataset.dropdown; // Get dropdown type from HTML data attribute
     initializeDropdownContainer(container, type);
-    console.log(`Initialized ${type} dropdown`);
+    // console.log(`Initialized ${type} dropdown`);
   });
 }
 
@@ -82,7 +84,7 @@ function initializeDropdownContainer(container, type) {
     selectedId: null, selectedLabel: null, isOpen: false
   };
 
-  console.log("dropdownStates---------------", dropdownStates);
+  // console.log("dropdownStates---------------", dropdownStates);
   
   // Setup event listeners
   input.addEventListener('click', () => toggleDropdownVisibility(type));
@@ -222,7 +224,7 @@ function populateDropdown(type, items, valueField, labelField) {
     return;
   }
   
-  console.log(`Populating ${type} with ${items.length} items`);
+  // console.log(`Populating ${type} with ${items.length} items`);
   
   const html = items.map(item => 
     `<div class="${CSS_CLASSES.DROPDOWN_ITEM}" data-value="${item[valueField]}">${item[labelField]}</div>`
@@ -389,8 +391,8 @@ export function getSelectedValue(type) {
  * Initialize default values functionality  for dropdowns
  */
 export async function initializeDefaultValues() {
-  const markButton = document.getElementById(ELEMENT_IDS.MARK_DEFAULT_BTN);
-  const deleteButton = document.getElementById(ELEMENT_IDS.DELETE_DEFAULT_BTN);
+  const markButton = document.getElementById("markDefaultBtn");
+  const deleteButton = document.getElementById("deleteDefaultBtn");
 
   if (!markButton || !deleteButton) {
     console.warn("Default buttons not found");

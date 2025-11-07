@@ -11,13 +11,14 @@
  */
 
 // ============ ES6 MODULE IMPORTS ============
-import { checkLoginStatus, fetchDropdownData, submitDiscoveryData } from './api.js';
+import { checkLoginStatus, fetchDropdownData, submitDiscoveryData , saveURLsToServer } from './api.js';
 import { displayErrorMessage as showError, 
   displaySuccessMessage as showSuccess, 
   displayLoadingErrorMessage as showErrorMessage, 
   setButtonState,
   hideLoadingMessage,
-  hideErrorContainer 
+  hideErrorContainer,
+  addTextOverlay
 } from './js/utils/ui.js';
 import { 
   getCachedLoginData, 
@@ -27,7 +28,9 @@ import {
   clearEditedUrlsData,
   saveKeywordDefault,
   loadKeywordDefault,
-  deleteKeywordDefault
+  deleteKeywordDefault,
+  getYoutubeUrls,
+  openDB, addJob, jobExists, getAllJobs,deleteJob
 } from './js/utils/storage.js';
 import { validateFormData, setupWordCounterForInput as setupWordCounter } from './js/utils/validation.js';
 import { 
@@ -37,8 +40,11 @@ import {
   getSelectedValue,
 } from './js/modules/dropdowns.js';
 
+
 // ============ GLOBAL VARIABLES ============
 
+let currentPage = "default"
+let istoggled = false; // Toggle state for reporting one/all URLs
 let userId = null;  // Current user ID from login
 let capturedScreenshotBase64 = null; // Base64 encoded screenshot captured from content script
 const searchengineId = "3A3099FC-D46F-11ED-9B5B-00155DE3E4A5"; // Fixed search engine ID for this extensio
@@ -49,7 +55,6 @@ const elements = {
   currentInfringingUrlInput: document.getElementById("currentInfringingUrlInput"),
   sourceUrlContainer: document.getElementById("sourceUrlContainer"),
   currentSourceUrlInput: document.getElementById("currentSourceUrlInput"),
-  // currentSourceUrlInputSingle: document.getElementById("currentSourceUrlInputSingle"),
   editSourceUrlBtn: document.getElementById("editSourceUrlBtn"),
   m3u8UrlContainer: document.getElementById("m3u8UrlContainer"),
   currentM3u8UrlInput: document.getElementById("currentM3u8UrlInput"),
@@ -57,7 +62,290 @@ const elements = {
   sendToMediaScan: document.getElementById("sendToMediaScan"),
   websiteLanguage: document.getElementById("websiteLanguage"),
   clearCurrentUrlBtn: document.getElementById("clearCurrentUrlBtn"),
+  screenshotSection: document.getElementById("screenshotSection"),
+  youtubeSection: document.getElementById("youtube-section"),
+  youtubeUrlList: document.getElementById("youtube-url-list"),
+  toggle: document.getElementById("reportToggle"),
+  toggleLabel: document.getElementById("toggle-label"),
 };
+
+
+
+function displayUi(page, currentUrl = "") {
+  const hide = ids => ids.forEach(id => (document.getElementById(id).style.display = "none"));
+  const hideParent = ids => ids.forEach(id => (document.getElementById(id).parentElement.style.display = "none"));
+  const show = ids => ids.forEach(id => (document.getElementById(id).style.display = "block"));
+
+  // Hide everything first
+  
+  if (page === "youtube" || page === "facebook") {
+    hide([ "screenshotSection", "sourceUrlContainer", "m3u8UrlContainer", "getUrlsBtn", "clearCurrentUrlBtn"]);
+    hideParent([ "noteInput", "ddlInput1", "ddlInput2", "ddlInput3", "websiteLanguage"]);
+    show(["part1", "part2", "youtube-section","infringingUrlContainer"]);
+    elements.currentInfringingUrlInput.value = currentUrl || "Not Found";
+    const submitButton = document.getElementById('sendToMediaScan');
+    if (submitButton) submitButton.textContent = 'Send all to Mediascan';
+
+    // Update label
+    const label = document.querySelector('label[for="currentInfringingUrlInput"]');
+    if (label) label.innerHTML = 'Source URL<span style="color: red;">*</span>';
+
+    // Hide unwantented dropdowns
+    const searchEngineInput = document.querySelector('[data-selected-id="1"]');
+    if (searchEngineInput) searchEngineInput.closest('.input-group').style.display = 'none';
+
+    const infringementDropdown = document.querySelector('[data-dropdown="Tv_Channels"]');
+    if (infringementDropdown) infringementDropdown.closest('.input-group').style.display = 'none';
+
+  } else {
+    show(["part1", "part2"]);
+  }
+}
+
+
+
+/**
+ * Renders the list of Youtube URLs into the url-box.
+ */
+async function populateSimpleUrlList(urls = []) {
+  const box = elements.youtubeUrlList;
+  box.innerHTML = "";
+
+  // ---- Handle empty case ----
+  if (!urls.length) {
+    box.innerHTML = `<p style="padding:8px;text-align:center;color:#777;">No URLs saved yet.</p>`;
+    updateUrlCounts(0, 0, 0);
+    return;
+  }
+
+  let total = urls.length;
+  let pendingCount = 0;
+  let checkedCount = 0;
+
+  // ---- Create each URL row ----
+  urls.forEach(item => {
+    const { url, status, checked } = item;
+    if (status === "pending") pendingCount++;
+    if (checked) checkedCount++;
+
+    const div = document.createElement("div");
+    div.style.cssText = `
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      padding:6px 8px;
+      border-bottom:1px solid #eee;
+      font-size:12px;
+    `;
+
+    // --- Clickable URL ---
+    const link = document.createElement("a");
+    link.href = url;
+    link.target = "_blank";
+    link.title = url;
+    link.rel = "noopener noreferrer";
+    link.textContent = url.length > 50 ? url.slice(0, 50) + "..." : url;
+    link.style.cssText = `
+      color:#007bff;
+      text-decoration:none;
+      flex:1;
+      word-break: break-all;
+      cursor:pointer;
+    `;
+    link.addEventListener("click", (e) => {
+      e.preventDefault();
+      chrome.tabs.create({ url });
+    });
+
+    // --- Status area ---
+    const statusContainer = document.createElement("div");
+    statusContainer.style.display = "flex";
+    statusContainer.style.alignItems = "center";
+    statusContainer.style.gap = "4px";
+
+    // “NEW” tag for pending OR unchecked URLs
+    if (status === "pending" || !checked) {
+      const newTag = document.createElement("span");
+      newTag.textContent = "New";
+      newTag.style.cssText = `
+        background: #007bff;
+        color:white;
+        padding:1px 4px;
+        margin-right:5px;
+        border-radius:3px;
+        font-size:10px;
+        font-weight:700;
+        border: 1px solid #000000ff;
+      `;
+      statusContainer.appendChild(newTag);
+    }
+
+    // --- Status button ---
+    const statusBtn = document.createElement("button");
+    statusBtn.textContent = status === "checked" ? "C" : "P";
+    statusBtn.className = "status-btn";
+    statusBtn.dataset.url = url;
+    statusBtn.style.cssText = `
+      min-width: 20px;
+      background-color: ${status === "checked" ? "#28a745" : "#ffc107"};
+      border: none;
+      color: #333;
+      font-size: 12px;
+      font-weight: 800;
+      padding: 2px 3px;
+      border-radius: 50px;
+      cursor: default;
+      margin-right: 10px;
+    `;
+    statusContainer.appendChild(statusBtn);
+
+    // --- Delete button ---
+    const del = document.createElement("button");
+    del.textContent = "X";
+    del.style.cssText = `
+      width: 17px;
+      height: 17px;
+      background-color:#000000ff;
+      border: none;
+      color: #fff;
+      font-size: 9px;
+      font-weight:650;
+      padding: 0px 4px;
+      border-radius: 50px;
+      cursor: default;
+    `;
+    del.onmouseover = () => (del.style.transform = "scale(1.2)");
+    del.onmouseout = () => (del.style.transform = "scale(1)");
+
+    del.onclick = async () => {
+      if (!confirm("Delete this URL?")) return;
+      try {
+        await deleteJob(url, currentPage);
+        const updated = await getAllJobs(currentPage);
+        populateSimpleUrlList(updated, currentPage);
+      } catch (err) {
+        console.error("❌ Error deleting job:", err);
+        alert("Failed to delete job. Check console for details.");
+      }
+    };
+
+    div.append(link, statusContainer, del);
+    box.appendChild(div);
+  });
+
+  // ---- Update Counts ----
+  updateUrlCounts(total, pendingCount, checkedCount);
+}
+
+
+function updateUrlCounts(total, pending, checked) {
+  let counterBox = document.getElementById("urlCountBox");
+  if (!counterBox) {
+    counterBox = document.createElement("div");
+    counterBox.id = "urlCountBox";
+    counterBox.style.cssText = `
+      margin-bottom: 6px;
+      font-size: 13px;
+      font-weight: 650;
+      color: #333;
+    `;
+    elements.youtubeUrlList.parentNode.insertBefore(counterBox, elements.youtubeUrlList);
+  }
+
+  counterBox.innerHTML = `
+    Total: ${total} |
+    Pending: <span style="color:#ffc107;">${pending}</span> |
+    Checked: <span style="color:#28a745;">${checked}</span>
+  `;
+}
+
+
+// ============ TOGGLE HANDLER ============
+async function setupToggle(data, activeUrl) {
+  const { toggle, toggleLabel, youtubeUrlList, screenshotSection } = elements;
+  const checkStatusBtn = document.getElementById('checkStatusBtn');
+  const submitButton = document.getElementById('sendToMediaScan');
+  
+  // Status check button for urls wheather they are already present in db or not 
+  checkStatusBtn.onclick = async() =>{
+
+    // First Check client and assset selected or not
+      // Get form data
+    var formData = getFormData(currentPage);
+    
+    // Validate form data
+    const validation = await validateFormData(formData , currentPage);
+    console.log("validation---------------", validation , formData);
+    if (!validation.isValid) {
+      // Handle missing fields
+      if (validation.missingFields.length > 0) {
+        const firstMissing = validation.missingFields[0];
+        showError(`Please fill the field: ${firstMissing}`);
+        setButtonState(checkStatusBtn, { text: "Field Missing", color: "red", shake: true, resetAfter: 1500 });
+        return;
+      }
+      
+      // Handle invalid fields
+      if (validation.invalidFields.length > 0) {
+        const firstInvalid = validation.invalidFields[0];
+        showError(firstInvalid.message);
+        setButtonState(checkStatusBtn, { text: firstInvalid.field === 'sourceUrl' ? "Invalid Source URL" : "Invalid URL Format", color: "red", shake: true, resetAfter: 1500 });
+        return;
+      }
+    }
+    setButtonState(checkStatusBtn, { text: "checking...", color: "gray", loading: true  });
+      // Get all source urls
+      const allurls = await getAllJobs(currentPage);
+      console.log("check " , allurls );
+
+      // Filter status and get urls only
+      const sourceUrls = []
+      allurls.forEach((value,index)=>{
+         sourceUrls.push(value.url)
+      })
+    
+      formData = {...formData ,urls: sourceUrls};
+      console.log("formData with urls" , formData );
+      
+      const response = await saveURLsToServer(formData , currentPage)
+      console.log("check status clicked" , response );
+      if (response.errorMessage){
+        setButtonState(checkStatusBtn, { 
+        text: "Failed!", 
+        color: "red", 
+        resetAfter: 2000 
+      });
+        showErrorMessage(response.errorMessage); 
+      }else{
+        console.log("else respose" , response );        
+      }
+  }
+
+  toggle.addEventListener("change", async () => {
+    const isSingle = toggle.checked;
+    toggleLabel.textContent = isSingle ? "Report one" : "Report all";
+
+    // Toggle display of sections
+    youtubeUrlList.style.display = isSingle ? "none" : "block";
+    screenshotSection.style.display = isSingle ? "block" : "none";
+
+    /// Keep toggle position fixed — use visibility instead of display
+    checkStatusBtn.style.visibility = isSingle ? "hidden" : "visible";
+
+    if (isSingle) {
+      istoggled = true;
+      const submitButton = document.getElementById('sendToMediaScan');
+      if (submitButton) submitButton.textContent = 'Send to Mediascan';
+      await refreshScreenshot();
+    } else {
+      istoggled = false;
+      displayUi("youtube", activeUrl);
+      const urls = await getAllJobs(currentPage);
+      console.log("here are the youtube urls", urls);
+      populateSimpleUrlList(urls);
+    }
+  });
+}
 
 // ============ LOGIN & AUTHENTICATION ============
 
@@ -69,12 +357,31 @@ async function checkLogin() {
 
   // Check cached data first
   const cached = await getCachedLoginData();
+
+  const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const activeUrl = activeTab?.url || '';
   
   if (cached.isCacheValid) {
     console.log("✅ Using cached data");
     userId = cached.loginInfo.userId;
-    document.getElementById('part2').style.display = 'block'
-    document.getElementById('part1').style.display = 'block'
+    if (activeUrl.includes("youtube.com")) {
+      currentPage = "youtube";
+      displayUi(currentPage,activeUrl);
+      const urls = await getAllJobs(currentPage);
+      console.log("here are the youtube urls", urls);
+      populateSimpleUrlList(urls);
+      await setupToggle(urls, activeUrl);
+      // document.getElementById('reportYoutube').style.display = 'inline-block';
+      
+    }else if(activeUrl.includes("facebook.com")){
+      currentPage = "facebook";
+      displayUi('facebook',activeUrl);
+      await refreshScreenshot();
+    }
+    else{
+      displayUi('defaullt',activeUrl);
+    }
+
     // Initialize dropdowns
     initializeAllDropdowns();
     
@@ -125,13 +432,8 @@ async function checkLogin() {
       console.log("❌ Not logged in");
       userId = null;
       
-      // // Show specific error message with timing
-      
-      // if (loginResult.error) {
-      //   showError(`❌ ${loginResult.error}`);
-      // } else {
-        hideLoadingMessage()
-        showError("❌ Please login to Mediascan first!");
+      hideLoadingMessage()
+      showError("❌ Please login to Mediascan first!");
       // }
     }
   } catch (error) {
@@ -139,6 +441,71 @@ async function checkLogin() {
     showError("❌ Unable to connect to Mediascan. Please check your internet connection.");
   }
 }
+
+// =========================== PASTE URLS FUNCTIONALITIES ============================
+
+async function handlePasteInUrlBox(event) {
+  event.preventDefault();
+
+  const text = (event.clipboardData || window.clipboardData)?.getData("text")?.trim();
+  if (!text) return;
+
+  // ✅ Regex: YouTube videos + shorts + youtu.be links
+  const youtubeRegex = /(?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/g;
+
+  // Extract all matches (global regex)
+  const matches = [...text.matchAll(youtubeRegex)];
+  if (!matches.length) {
+    showError("No valid YouTube URLs found in pasted text.", 2500);
+    return;
+  }
+
+  // ✅ Normalize and remove duplicates
+  const newUrls = [...new Set(matches.map(m => `https://www.youtube.com/watch?v=${m[1]}`))];
+  const platform = currentPage || "youtube";
+  try {
+     // ✅ Get already stored jobs
+    const existingJobs = await getAllJobs(platform);
+    const existingUrlSet = new Set(existingJobs.map(job => job.url));
+
+    // ✅ Filter out URLs that already exist
+    const uniqueNewUrls = newUrls.filter(url => !existingUrlSet.has(url));
+
+    if (uniqueNewUrls.length === 0) {
+      showSuccess("All pasted URLs already exist.", 2500);
+      return;
+    }
+
+    // ✅ Save each new job in IndexedDB
+    for (const url of uniqueNewUrls) {
+      await addJob(url, platform);
+    }
+
+    // ✅ Refresh list after insertion
+    const updatedJobs = await getAllJobs(platform);
+    populateSimpleUrlList(updatedJobs, platform);
+
+    // ✅ Smooth scroll to bottom
+    elements.youtubeUrlList.scrollTo({
+      top: elements.youtubeUrlList.scrollHeight,
+      behavior: "smooth",
+    });
+
+    showSuccess(
+      `✅ Added ${uniqueNewUrls.length} new URL(s).${
+        updatedJobs.length >= 1000 ? " Limit reached." : ""
+      }`,
+      3000
+    );
+  } catch (error) {
+    console.error("❌ Error processing pasted URLs:", error);
+    showError("Failed to process pasted URLs.", 3000);
+  }
+
+  // ✅ Clear paste area
+  event.target.innerText = "";
+}
+
 
 // ============ SCREENSHOT FUNCTIONALITY ============
 
@@ -167,49 +534,6 @@ async function captureScreenshotWithRetry(maxRetries = 5, delayMs = 1000) {
     }
   }
 }
-
-/**
- * Add text overlay to screenshot
- */
-async function addTextOverlay(screenshot, overlayText) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement("canvas");
-      canvas.width = img.width;
-      canvas.height = img.height;
-
-      const ctx = canvas.getContext("2d");
-      ctx.drawImage(img, 0, 0);
-
-      // Text styling
-      ctx.font = "16px Arial";
-      ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
-      ctx.textBaseline = "top";
-
-      const lines = overlayText.split("\n");
-      const padding = 8;
-      const lineHeight = 20;
-      const boxWidth = Math.max(...lines.map(line => ctx.measureText(line).width)) + padding * 2;
-      const boxHeight = lines.length * lineHeight + padding * 2;
-
-      // Draw background
-      ctx.fillRect(10, 10, boxWidth, boxHeight);
-
-      // Draw text
-      ctx.fillStyle = "white";
-      lines.forEach((line, index) => {
-        ctx.fillText(line, 10 + padding, 10 + padding + index * lineHeight);
-      });
-
-      resolve(canvas.toDataURL("image/png"));
-    };
-    img.onerror = reject;
-    img.src = screenshot;
-  });
-}
-
-
 
 
 // ============ MEDIA COLLECTION ============
@@ -393,27 +717,51 @@ function syncDDLIndex1WithSourceUrls() {
 /**
  * Refresh screenshot
  */
-async function refreshScreenshot() {
+export async function refreshScreenshot() {
   try {
     const screenshotData = await captureScreenshotWithRetry();
     const timestamp = getSystemTimeUTC();
+    let overlayText = "";
 
-    // Get the correct source URL value (dropdown or single input)
-    const sourceUrlInput = document.getElementById("currentSourceUrlInput");
-    const sourceUrlValue = sourceUrlInput.value ;
-    
-    const overlayText = [
-      `Current URL: ${document.getElementById("currentInfringingUrlInput").value}`,
-      `Source URLs: ${sourceUrlValue}`,
-      `M3U8 URLs: ${document.getElementById("currentM3u8UrlInput").value}`,
-      `Captured: ${timestamp}`
-    ].filter(Boolean).join("\n");
+    // Defensive: if screenshot failed
+    if (!screenshotData) {
+      console.warn("⚠️ No screenshot data captured.");
+      showErrorMessage("Failed to capture screenshot");
+      return;
+    }
 
+    // Decide overlay text based on currentPage
+    if (currentPage === "default") {
+      // Single URL inputs now
+      const sourceUrlInput = document.getElementById("currentSourceUrlInput");
+      const sourceUrlValue = sourceUrlInput ? sourceUrlInput.value : "";
+
+      overlayText = [
+        `Current URL: ${document.getElementById("currentInfringingUrlInput").value || ""}`,
+        `Source URL: ${sourceUrlValue}`,
+        `M3U8 URL: ${document.getElementById("currentM3u8UrlInput").value || ""}`,
+        `Captured: ${timestamp}`
+      ].filter(Boolean).join("\n");
+
+    } else if (currentPage === "youtube" || currentPage === "facebook") {
+      overlayText = [
+        `Source Url: ${document.getElementById("currentInfringingUrlInput").value || ""}`,
+        `Captured: ${timestamp}`
+      ].filter(Boolean).join("\n");
+    } else {
+      // Fallback (no currentPage set)
+      overlayText = `Captured: ${timestamp}`;
+    }
+
+    // Add text overlay to screenshot
     capturedScreenshotBase64 = await addTextOverlay(screenshotData, overlayText);
 
+    // Update preview
     const img = document.getElementById("screenshotPreview");
-    img.src = capturedScreenshotBase64;
-    img.style.display = "block";
+    if (img) {
+      img.src = capturedScreenshotBase64;
+      img.style.display = "block";
+    }
 
     console.log("📸 Screenshot refreshed");
     showSuccess("Screenshot refreshed successfully!");
@@ -422,6 +770,7 @@ async function refreshScreenshot() {
     showErrorMessage("Failed to refresh screenshot");
   }
 }
+
 
 // ============ FORM SUBMISSION ============
 
@@ -441,10 +790,10 @@ async function submitForm(capturedScreenshotBase64) {
     setButtonState(submitButton, { text: "Submitting...", color: "gray", loading: true  });
     console.log("capturedScreenshotBase64---------------");
     // Get form data
-    const formData = getFormData();
+    const formData = getFormData(currentPage);
     
     // Validate form data
-    const validation = await validateFormData(formData);
+    const validation = await validateFormData(formData , currentPage);
     console.log("validation---------------", validation);
     if (!validation.isValid) {
       // Handle missing fields
@@ -463,9 +812,10 @@ async function submitForm(capturedScreenshotBase64) {
         return;
       }
     }
-    console.log("formData---------------", formData.ddlIndex1);
+    console.log("formData---------------", formData);
+    
     // Submit to backend
-    const result = await submitDiscoveryData(formData, capturedScreenshotBase64);
+    const result = await submitDiscoveryData(formData, capturedScreenshotBase64,currentPage);
     
     if (result.success) {
       showSuccess("Data saved successfully!");
@@ -494,33 +844,53 @@ async function submitForm(capturedScreenshotBase64) {
       resetAfter: 1500 
     });
   }
-  }
+}
   
   /**
  * Get form data from all inputs
  */
-function getFormData() {
+function getFormData(platform = "default") {
+
   const formData = {
     userId: userId,
     clientId: getSelectedValue('client'),
     assetId: getSelectedValue('asset'),
-    tvChannelId: getSelectedValue('Tv_Channels'),
     countryId: getSelectedValue('country'),
-    searchEngineId: searchengineId,
-    languageId: getSelectedValue('language'),
     infringementId: getSelectedValue('infringement'),
+    languageId: getSelectedValue('language'),
     clientShare: getSelectedValue('clientShare'),
-    infringingUrl: document.getElementById('currentInfringingUrlInput')?.value || '',
-    sourceUrl: getSelectedSourceUrl(),
     keyword: document.getElementById('keywordInput')?.value || '',
-    note: document.getElementById('noteInput')?.value || '',
-    ddlIndex1: document.getElementById('ddlInput1')?.value || '',
-    ddlIndex2: document.getElementById('ddlInput2')?.value || '',
-    ddlIndex3: document.getElementById('ddlInput3')?.value || '',
-    m3u8Url: document.getElementById('currentM3u8UrlInput')?.value || '',
+    // reportone: true || false,
+    // screenshot: capturedScreenshotBase64 || '',
   };
-
-  return formData;
+  // If YouTube or Facebook → return only the base data
+  if (platform === "youtube" || platform === "facebook") {
+    if(istoggled){
+      return {...formData,
+          urls : [document.getElementById('currentInfringingUrlInput')?.value || ''],
+          singleSend: true
+      };
+    }else if(!istoggled){
+      return {...formData,
+          singleSend: false
+      };
+    }           
+  }
+  // Otherwise (default or others) → add extra fields
+  if (platform === "default") {
+    return {
+      ...formData, // spread base fields
+      tvChannelId: getSelectedValue('Tv_Channels'),
+      searchEngineId: searchengineId,
+      infringingUrl: document.getElementById('currentInfringingUrlInput')?.value || '',
+      sourceUrl: getSelectedSourceUrl(),
+      note: document.getElementById('noteInput')?.value || '',
+      ddlIndex1: document.getElementById('ddlInput1')?.value || '',
+      ddlIndex2: document.getElementById('ddlInput2')?.value || '',
+      ddlIndex3: document.getElementById('ddlInput3')?.value || '',
+      m3u8Url: document.getElementById('currentM3u8UrlInput')?.value || '',
+    };
+  }
 }
 
 // ============ DDL DOMAIN EXTRACTION FUNCTIONALITY ============
@@ -629,11 +999,6 @@ async function initializePopup() {
   console.log("🚀 Initializing popup...");
 
   try {
-    // Setup event listeners
-    // setupEventListeners();
-    // // Initialize dropdowns
-    // initializeAllDropdowns();
-
     // Check login and load data and setup event listeners
     await checkLogin();
   
@@ -714,6 +1079,10 @@ function setupUrlListeners() {
       }
     });
   }
+  // Add listener for pasting into the URL box
+  if (elements.youtubeUrlList) {
+    elements.youtubeUrlList.addEventListener('paste', handlePasteInUrlBox);
+  }
 }
 
 /**
@@ -732,10 +1101,64 @@ function setupKeywordListeners() {
 function setupFormListeners() {
   // Submit button
   const submitBtn = document.getElementById('sendToMediaScan');
-  if (submitBtn) {
+  if (submitBtn && currentPage === "default") {
     submitBtn.addEventListener('click', () =>submitForm(capturedScreenshotBase64));
   }
+  else if (submitBtn && currentPage === "youtube") {
+    console.log(" @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@ youtube submit button found");
+    submitBtn.addEventListener('click', async() =>{
+      if (istoggled) {
+        console.log(" youtube toggled submit button clicked");
+        submitForm(capturedScreenshotBase64);
+      }else{
+        console.log("youtube untoggled submit button clicked");
+        await submityoutubeForm(currentPage);
+      }
+    });
+  }   
 }
+
+async function submityoutubeForm(platform){
+  const submitButton = document.getElementById('sendToMediaScan');  
+  if (!submitButton) {
+    console.error("Submit button not found");
+    return;
+  }
+  try {
+      // Wrap chrome.tabs.query in a Promise so we can await it
+      const tabs = await new Promise(resolve => {
+        chrome.tabs.query({ active: true, currentWindow: true }, resolve);
+      });
+      const currentTabId = tabs[0]?.id;
+      const formData = getFormData(platform);
+      console.log("formData---------------", formData);
+      const validation = await validateFormData(formData, currentPage); ;
+      console.log("validation---------------", validation);
+      if (!validation.isValid) {
+        // Handle missing fields
+        if (validation.missingFields.length > 0) {
+          const firstMissing = validation.missingFields[0];
+          showError(`Please fill the field: ${firstMissing}`);
+          setButtonState(submitButton, { text: "Field Missing", color: "red", shake: true, resetAfter: 1500 });
+          return;
+        }
+        
+        // Handle invalid fields
+        if (validation.invalidFields.length > 0) {
+          const firstInvalid = validation.invalidFields[0];
+          showError(firstInvalid.message);
+          setButtonState(submitButton, { text: firstInvalid.field === 'sourceUrl' ? "Invalid Source URL" : "Invalid URL Format", color: "red", shake: true, resetAfter: 1500 });
+          return;
+        }
+      }
+      chrome.runtime.sendMessage({ action: "openAndCapture", platform: platform,originalTabId: currentTabId });
+    
+  } catch (error) {
+    console.error("⚠️ Network error:", error);
+    showError("Network error. Please try again.");
+  }
+}; 
+  
 
 
 // ============ EDIT BUTTON FUNCTIONALITY for SOURCE URL AND M3U8 URL ============
@@ -835,9 +1258,8 @@ function adjustTextareaRows(textarea, minRows = 1, maxRows = 3) {
   textarea.rows = rows;
 }
 
-/**
- * Update keyword button visibility based on current default
- */
+
+//  * Update keyword button visibility based on current default
 async function updateKeywordButtonVisibility() {
   const keywordBtn = document.getElementById('keywordDefaultBtn');
   const keywordInput = document.getElementById('keywordInput');
@@ -865,9 +1287,8 @@ async function updateKeywordButtonVisibility() {
   }
 }
 
-/**
- * Initialize keyword default functionality
- */
+
+//  * Initialize keyword default functionality
 async function setupKeywordDefault() {
   const keywordBtn = document.getElementById('keywordDefaultBtn');
   const keywordInput = document.getElementById('keywordInput');

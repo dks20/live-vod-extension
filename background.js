@@ -1,6 +1,12 @@
 // background.tracker.js - Minimal per-tab latest media URL tracker (m3u8/ts/flv)
 // Tracks only the latest URL per type for each tab and resolves tabId == -1 via initiator probing
 
+// ✅ Clean URL helper — only removes query part if present
+import { cleanUrl } from "./js/utils/ui.js";
+import { openDB, addJob, jobExists, getAllJobs , getNextPendingJobs  , deleteJob,updateJob   } from "./js/utils/storage.js";
+
+// import {initYouTubeCaptureButtons} from "./content.js";
+
 // tabId -> {
 //   tabUrl: string|null,
 //   lastAny: string|null,
@@ -12,8 +18,7 @@
 // }
 const tabIdToLatest = new Map();
 
-// ✅ Clean URL helper — only removes query part if present
-import { cleanUrl } from "./js/utils/ui.js";
+let automationRunning = false;
 
 // Case-insensitive regex for m3u8, ts, flv network requests
 const mediaRegex = /^(https?:\/\/[^#?]*\.(m3u8|ts|flv|mp4))(?:[#?].*)?$/i;
@@ -53,7 +58,6 @@ async function setLatestForTab(tabId, url, initiator = '') {
     if (tabUrl != current.tabUrl){
         collectMediaInfo(tabId, initiator).catch(() => {});
     }
-
 }
 
 async function getActiveTab() {
@@ -137,10 +141,10 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 
 // ------------------- MESSAGE HANDLER (POPUP <-> BACKGROUND) -------------------
-chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // Listen for the specific message from your popup script
-  if (msg.action === "getCurrentStream" && msg.tabId) {
-    const tabId = msg.tabId;
+  if (message.action === "getCurrentStream" && message.tabId) {
+    const tabId = message.tabId;
     // const data = latestMedia[tabId] || null;
     // const { tabId } = message;
     const data = tabIdToLatest.get(tabId) || { } ;
@@ -154,12 +158,345 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             language: data.language ?? null,
             iframeSrc: data.iframeSrc ?? null
         });
-    }
-  // Return true to indicate that you will be sending a response asynchronously.
-  return true;
+
+// =============================================================================================================    
+
+    }else if (message.type === "SAVE_JOB") {
+      console.log("💾 Saving job in background:", message);
+      // const reply = handleSaveJob(message).then(sendResponse);
+      handleSaveJob(message)
+      .then((reply) => {
+        console.log("Reply from handleSaveJob:", reply);
+        sendResponse(reply);
+      })
+      .catch((err) => {
+        console.error("Error in handleSaveJob:", err);
+        sendResponse({ status: "error", error: err.message });
+      });
+      return true; // ✅ Keep channel open for async response
+
+
+// =============================================================================================================     
+
+    }else if (message.action === "openAndCapture" && message.platform) {
+          // const urls = message.urls || [];
+          // const formData = message.formData || {};
+          const originalTabId = message.originalTabId || sender?.tab?.id;
+          const platform = message.platform;
+
+          (async () => {
+            if (!automationRunning) {
+              await runBatchAutomation(message.platform);
+            } else {
+              console.log("⚙️ Already running, ignoring duplicate trigger.");
+            }
+          })();
+          return true; // also async
+    } 
 });
 
+// ---------- SAVE JOB HANDLER ----------
+async function handleSaveJob({ url, platform }) {
+  try {
+    console.log(`⚙️ Handling save job for platform: ${platform}, url: ${url}`);
 
+    const db = await openDB();
+    const storeName = `${platform}_jobs`;
+    const tx = db.transaction(storeName, "readonly");
+    const store = tx.objectStore(storeName);
+    const allJobs = await new Promise((resolve, reject) => {
+      const req = store.getAll();
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+
+    if (allJobs.length >= 1000) {
+      console.warn("⚠️ Job limit reached for", platform);
+      return { status: "limit" };
+    }
+
+    const exists = await jobExists(url, platform);
+    if (exists) {
+      console.log("🚫 Job already exists:", url);
+      return { status: "exists" };
+    }
+
+    await addJob(url, platform);
+    console.log("✅ Job saved successfully");
+    return { status: "ok" };
+
+  } catch (err) {
+    console.error("💥 Error saving job:", err);
+    return { status: "error", error: err.message };
+  }
+}
+
+const WEBHOOK_URL = "https://webhook.site/d31711bc-879a-4056-9e3c-e6142115f170";
+
+// MAIN LOOP — Run until all jobs finished or stopped
+async function runBatchAutomation(platform = "youtube") {
+  if (automationRunning) {
+    console.warn("⚠️ Automation already running");
+    return;
+  }
+
+  automationRunning = true;
+  console.log("🚀 Starting continuous batch automation for", platform);
+
+  try {
+    while (automationRunning) {
+      const jobs = await getNextPendingJobs(platform, 5);
+      if (!jobs.length) {
+        console.log("✅ All URLs processed. No pending jobs left.");
+        break;
+      }
+
+      console.log(`📦 Processing new batch of ${jobs.length} jobs...`);
+      await Promise.all(jobs.map(j => updateJob(j.url, platform, { status: "capturing" })));
+
+      // 🖼 Capture screenshots
+      const batchScreenshots = [];
+      for (const job of jobs) {
+        try {
+          const blob = await captureMidFrameScreenshot(job.url);
+          batchScreenshots.push({ url: job.url, blob });
+          await updateJob(job.url, platform, { status: "captured" });
+        } catch (err) {
+          console.error("❌ Capture failed for:", job.url, err);
+          await updateJob(job.url, platform, { status: "capture_failed" });
+        }
+      }
+
+      // ⬆️ Upload the batch (with 3 retries)
+      const uploaded = await uploadBatch(batchScreenshots, platform);
+
+      if (uploaded) {
+        console.log("✅ Uploaded batch successfully.");
+        for (const job of jobs) {
+          await deleteJob(job.url, platform);
+        }
+      } else {
+        console.warn("⚠️ Batch upload failed. Retrying...");
+        let retries = 0;
+        let success = false;
+
+        while (retries < 3 && !success) {
+          retries++;
+          console.log(`🔁 Retry attempt ${retries}`);
+          const retrySuccess = await uploadBatch(batchScreenshots, platform);
+          if (retrySuccess) {
+            success = true;
+            for (const job of jobs) await deleteJob(job.url, platform);
+              console.log("✅ Batch uploaded on retry.");
+            }
+        }
+
+        if (!success) {
+          console.error("❌ All retries failed. Keeping jobs as 'failed'.");
+          for (const job of jobs) await updateJob(job.url, platform, { status: "upload_failed" });
+        }
+      }
+    }
+  } catch (err) {
+    console.error("💥 Fatal error in automation:", err);
+  } finally {
+    automationRunning = false;
+    console.log("🏁 Automation finished or stopped.");
+  }
+}
+
+async function captureMidFrameScreenshot(sourceUrl) {
+  const tab = await chrome.tabs.create({ url: sourceUrl, active: true });
+
+  try {
+    await waitForTabLoad(tab.id);
+    console.log("✅ Tab loaded for:", sourceUrl);
+
+    // Extra wait for YouTube player scripts
+    await new Promise((r) => setTimeout(r, 2000));
+
+    // Injected script runs inside tab
+    const [result] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: async () => {
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+        // 🔹 Detect if ad is showing
+        for (let i = 0; i < 20; i++) {
+          if (
+            document.querySelector('.ad-showing') ||
+            document.querySelector('.ytp-ad-player-overlay') ||
+            document.querySelector('.ytp-ad-preview-text')
+          ) {
+            throw new Error("Ad detected");
+          }
+          await wait(500);
+        }
+
+        // 🔹 Wait for main video element
+        let video;
+        for (let i = 0; i < 30; i++) {
+          video = document.querySelector("video");
+          if (video && video.readyState >= 2) break;
+          await wait(500);
+        }
+        if (!video) throw new Error("No playable <video> found");
+
+        // Set mid frame
+        video.muted = true;
+        video.currentTime = video.duration / 2;
+
+        await new Promise((resolve, reject) => {
+          const handleSeeked = async () => {
+            video.removeEventListener("seeked", handleSeeked);
+            try {
+              video.play();
+              await wait(300);
+              video.pause();
+              resolve();
+            } catch (err) {
+              reject(err);
+            }
+          };
+          video.addEventListener("seeked", handleSeeked);
+        });
+        return true;
+      },
+    });
+
+    if (!result?.result) throw new Error("No video processed");
+
+    // Capture visible tab
+    const screenshotDataUrl = await chrome.tabs.captureVisibleTab();
+    const overlayBlob = await embedTextOnImage(screenshotDataUrl, sourceUrl);
+    return overlayBlob;
+
+  } catch (err) {
+    // 🔹 Handle known failure types
+    if (err.message.includes("Ad detected")) {
+      console.warn(`⛔ Skipped due to ad: ${sourceUrl}`);
+      throw new Error("AdDetected");
+    } else if (err.message.includes("No playable")) {
+      throw new Error("VideoNotFound");
+    } else if (err.message.includes("ERR_CONNECTION")) {
+      throw new Error("NetworkError");
+    } else if (err.message.includes("Extension context invalidated")) {
+      throw new Error("UserInterrupted");
+    } else {
+      throw new Error("UnknownError: " + err.message);
+    }
+  } finally {
+    // Always clean up tab
+    try {
+      await chrome.tabs.remove(tab.id);
+    } catch (_) {
+      console.warn("Tab already closed or interrupted");
+    }
+  }
+}
+
+
+// -------------------------------------------------------------
+// ⬆️ Upload Batch to Backend
+// -------------------------------------------------------------
+async function uploadBatch(batchScreenshots, platform) {
+  try {
+    const form = new FormData();
+    batchScreenshots.forEach((item, index) => {
+      form.append(`file${index + 1}`, item.blob, `capture_${index + 1}.png`);
+      form.append(`url${index + 1}`, item.url);
+    });
+    form.append("platform", platform);
+
+    const res = await fetch(WEBHOOK_URL, { method: "POST", body: form });
+    console.log("🛰 Upload response:", res.status);
+    return res.ok;
+  } catch (err) {
+    console.error("❌ Upload batch failed:", err);
+    return false;
+  }
+}
+
+// -------------------------------------------------------------
+// 🧱 Utilities
+// -------------------------------------------------------------
+function waitForTabLoad(tabId) {
+  return new Promise((resolve) => {
+    const listener = (updatedTabId, info) => {
+      if (updatedTabId === tabId && info.status === "complete") {
+        chrome.tabs.onUpdated.removeListener(listener);
+        setTimeout(resolve, 500); // Wait for player to init
+      }
+    };
+    chrome.tabs.onUpdated.addListener(listener);
+  });
+}
+
+function dataURLToBlob(dataUrl) {
+    const [header, base64] = dataUrl.split(',');
+    const mime = header.match(/:(.*?);/)[1];
+    const binary = atob(base64);
+    const len = binary.length;
+    const buf = new ArrayBuffer(len);
+    const view = new Uint8Array(buf);
+    for (let i = 0; i < len; i++) {
+        view[i] = binary.charCodeAt(i);
+    }
+    return new Blob([buf], { type: mime });
+}
+
+
+async function embedTextOnImage(imageDataUrl, url) {
+  try {
+    const blob = dataURLToBlob(imageDataUrl);
+    const bitmap = await createImageBitmap(blob);
+
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(bitmap, 0, 0);
+
+    // 🕒 Timestamp
+    const timestamp = new Date().toUTCString() + " (UTC)";
+
+    // 🧾 Overlay text (multi-line like in addTextOverlay)
+    const overlayText = [
+      `Source URL: ${url || ""}`,
+      `Captured: ${timestamp}`
+    ].filter(Boolean).join("\n");
+
+    // 🎨 Text styling — same as your working function
+    ctx.font = "16px Arial";
+    ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
+    ctx.textBaseline = "top";
+
+    // Split into lines
+    const lines = overlayText.split("\n");
+    const padding = 8;
+    const lineHeight = 20;
+    const boxWidth = Math.max(...lines.map(line => ctx.measureText(line).width)) + padding * 2;
+    const boxHeight = lines.length * lineHeight + padding * 2;
+
+    // 📦 Draw background box (top-left)
+    ctx.fillRect(10, 10, boxWidth, boxHeight);
+
+    // 🖋️ Draw text (white color)
+    ctx.fillStyle = "white";
+    lines.forEach((line, index) => {
+      ctx.fillText(line, 10 + padding, 10 + padding + index * lineHeight);
+    });
+
+    // ✅ Return Blob (you can use this directly for upload)
+    return await canvas.convertToBlob({ type: "image/jpeg", quality: 0.6 });
+
+  } catch (ex) {
+    console.error("Overlay failed:", ex);
+    throw ex;
+  }
+}
+
+
+
+// ------------------- Collect language + iframe info -------------------
 async function collectMediaInfo(tabId, initiator) {
 	// 1) Tab URL
 	let tabUrl = null;
@@ -196,7 +533,7 @@ async function collectMediaInfo(tabId, initiator) {
 					}
 				} catch (_) {}
 
-                // Fallback: if no match via initiator, collect iframe URLs and pick one sensible candidate
+        // Fallback: if no match via initiator, collect iframe URLs and pick one sensible candidate
 				if (!matched) {
 					try {
 						const iframeUrls = new Set();
@@ -243,62 +580,95 @@ async function collectMediaInfo(tabId, initiator) {
 }
 
 
+// ------------------- ✅ YOUTUBE CAPTURE HANDLING -------------------
 
-// async function collectMediaInfo(tabId) {
-// 	// 1) Page language (human name or full tag) + matching iframe src (if any)
-// 	let language = null;
-// 	let iframeSrc = null;
-// 	try {
-// 		const [res] = await chrome.scripting.executeScript({
-// 			target: { tabId },
-// 			func: () => {
-// 				const langTag = document.documentElement?.lang || navigator.language || null;
 
-// 				// Try to get a human-readable language name if supported
-// 				let humanLang = null;
-// 				try {
-// 					if (langTag && typeof Intl?.DisplayNames === 'function') {
-// 						const dn = new Intl.DisplayNames(['en'], { type: 'language' });
-// 						humanLang = dn.of(langTag) || null;
-// 					}
-// 				} catch (_) {}
-
-//         const clean = (u) => {
-//           if (!u || typeof u !== 'string') return null;
-//           const q = u.indexOf('?');
-//           return q !== -1 ? u.slice(0, q).trim() : u.trim();
-//         };
-
-// 				console.log("🔍 Scanning for iframes...");
-//         const iframeUrls = new Set();
-//         // collect iframes
-//         document.querySelectorAll("iframe").forEach((iframe) => {
-//           let src = iframe.getAttribute("src");
-//           if (!src) return;
-//           if (src.startsWith("//")) src = "https:" + src;
-//           if (src.startsWith("http")) console.log("???????????", src), iframeUrls.add(clean(src));
-//         });
-//         console.log("-----------------------------------1");
-//         const allIframeUrls = [...iframeUrls];
-
-//         if (allIframeUrls.length === 1) {
-//           console.log("-----------------------------------2");
-//           source = allIframeUrls;
-//         } else if (allIframeUrls.length > 1) {
-//           console.log("-----------------------------------3");
-//           const filtered = allIframeUrls.filter((url) => {
-//             if (/chatango|ads|recaptcha|youtube|vimeo|facebook/.test(url)) return false;
-//             return /embed|stream|player|watch|court|channel|video/.test(url);
-//           });
-//           source = filtered;
+// Listener for URL changes in any tab
+// chrome.runtime.onMessage.addListener(async (msg, sender) => {
+//     if (msg.action === "openAndCapture") {
+//     console.log("📸 Background received capture request for:", msg.url);
+//     const tab = await chrome.tabs.create({ url: msg.url, active: true });
+//     try {
+//       // Wait 4 seconds max (load + skip ad if possible)
+//       setTimeout(async () => {
+//         try {
+//           const imageUri = await chrome.tabs.captureVisibleTab();
+//           const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+//           const filename = `youtube_capture_${timestamp}.png`;
+//           await chrome.downloads.download({ url: imageUri, filename });
+//           await chrome.tabs.remove(tab.id);
+//         } catch (err) {
+//           console.error("❌ Capture failed:", err);
 //         }
+//       }, 4000);
+//     } catch (err) {
+//       console.error("Capture flow error:", err);
+//     }
+//   }
+// });
 
-// 				// Prefer full human-readable language; else full tag
-// 				return { language: humanLang || langTag, matched : source};
-// 			},
-// 		});
-// 		language = res?.result?.language || null;
-// 		iframeSrc = res?.result?.matched || null;
-// 	} catch (_) {}
-// }
 
+function sendMessageToTab(tabId, message, retryCount = 0) {
+  chrome.tabs.sendMessage(tabId, message, response => {
+      if (chrome.runtime.lastError) {
+          // Retry sending the message if there was an error (e.g., the content script isn't ready)
+          if (retryCount < 3) {  // Limit the number of retries to avoid infinite loops
+              setTimeout(() => {
+                  sendMessageToTab(tabId, message, retryCount + 1);
+              }, 1000); // Wait for 1 second before retrying
+          } else {
+              console.error("Failed to send message after retries", chrome.runtime.lastError);
+          }
+      } else if (!response.received) {
+          // Optionally handle case where no valid response was received
+          console.log("No valid response received, handling...");
+      } else {
+            console.log("No thread ID received");
+          }
+  });
+}
+
+// ✅ Auto-inject when navigating or switching to YouTube tabs
+// ✅ YouTube Detection from Background
+// chrome.webNavigation.onCommitted.addListener(details => {
+//   if (details.url.includes("youtube.com") && details.frameId === 0) {
+//     console.log("✅ YouTube navigation detected:", details.url);
+//     sendMessageToTab(details.tabId, { action: "youtube" });
+//   }
+// }, { url: [{ hostContains: "youtube.com" }] });
+
+// // 2️⃣ When URL of any tab updates
+// chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+//   if (changeInfo.url && tab.active && changeInfo.url.includes("youtube.com")) {
+//       console.log("🎯 YouTube tab opened:", tab.url);
+//     sendMessageToTab(tab.id, { action: "youtube" });
+//   }
+// });
+
+chrome.tabs.onActivated.addListener(async (activeInfo) => {
+  try {
+    const tab = await chrome.tabs.get(activeInfo.tabId);
+    if (!tab.url || !tab.url.includes("youtube.com")) return;
+
+    // Inject content script (if not already)
+    await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      files: ["content.js"]
+    });
+
+    // Then send the message
+    chrome.tabs.sendMessage(tab.id, { action: "youtube" });
+  } catch (err) {
+    console.error("⚠️ Error sending message to YouTube tab:", err);
+  }
+});
+
+
+
+
+
+// Listener for browser startup
+// chrome.runtime.onStartup.addListener(() => {
+//   console.log("On startup is running");
+//   userDetails(); 
+// });
