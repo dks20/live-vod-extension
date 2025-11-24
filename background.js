@@ -3,7 +3,7 @@
 
 // ✅ Clean URL helper — only removes query part if present
 import { cleanUrl } from "./js/utils/ui.js";
-import { openDB, addJob, jobExists, getAllJobs , getNextPendingJobs  , deleteJob,updateJob   } from "./js/utils/storage.js";
+import { openDB, addJob, jobExists, getAllJobs, getNextPendingJobs, deleteJob, updateJob } from "./js/utils/storage.js";
 
 // import {initYouTubeCaptureButtons} from "./content.js";
 
@@ -16,6 +16,8 @@ import { openDB, addJob, jobExists, getAllJobs , getNextPendingJobs  , deleteJob
 //   language: string|null,
 //   iframeSrc: string|null
 // }
+// Backend server endpoint
+const API_ENDPOINT = '172.168.1.64';
 const tabIdToLatest = new Map();
 
 let automationRunning = false;
@@ -24,120 +26,120 @@ let automationRunning = false;
 const mediaRegex = /^(https?:\/\/[^#?]*\.(m3u8|ts|flv|mp4))(?:[#?].*)?$/i;
 
 function getExt(url) {
-    try {
-        const base = url.split('#')[0].split('?')[0];
-        const file = base.split('/').pop() || '';
-        const parts = file.split('.');
-        return parts.length > 1 ? parts.pop().toLowerCase() : '';
-    } catch (_) {
-        return '';
-    }
+  try {
+    const base = url.split('#')[0].split('?')[0];
+    const file = base.split('/').pop() || '';
+    const parts = file.split('.');
+    return parts.length > 1 ? parts.pop().toLowerCase() : '';
+  } catch (_) {
+    return '';
+  }
 }
 
 async function setLatestForTab(tabId, url, initiator = '') {
-	if (tabId < 0 || !url) return;
-	const ext = getExt(url);
-	if (!['m3u8', 'ts', 'flv', 'mp4'].includes(ext)) return;
+  if (tabId < 0 || !url) return;
+  const ext = getExt(url);
+  if (!['m3u8', 'ts', 'flv', 'mp4'].includes(ext)) return;
 
   const cleaned = cleanUrl(url);
-	if (!cleaned) return;
+  if (!cleaned) return;
 
-	const current = tabIdToLatest.get(tabId) || {
-		tabUrl: null, lastAny: null, m3u8: null, ts: null, flv: null, language: null, iframeSrc: null
-	};
-	current.lastAny = cleaned;
-	current[ext] = cleaned;
-	tabIdToLatest.set(tabId, current);
+  const current = tabIdToLatest.get(tabId) || {
+    tabUrl: null, lastAny: null, m3u8: null, ts: null, flv: null, language: null, iframeSrc: null
+  };
+  current.lastAny = cleaned;
+  current[ext] = cleaned;
+  tabIdToLatest.set(tabId, current);
 
   let tabUrl = null;
-	try {
-		const tab = await chrome.tabs.get(tabId);
-		tabUrl = tab?.url || null;
-	} catch (_) {}
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    tabUrl = tab?.url || null;
+  } catch (_) { }
 
-    if (tabUrl != current.tabUrl){
-        collectMediaInfo(tabId, initiator).catch(() => {});
-    }
+  if (tabUrl != current.tabUrl) {
+    collectMediaInfo(tabId, initiator).catch(() => { });
+  }
 }
 
 async function getActiveTab() {
-    try { const tabs = await chrome.tabs.query({ active: true, currentWindow: true }); return tabs?.[0] || null; }
-    catch { return null; }
+  try { const tabs = await chrome.tabs.query({ active: true, currentWindow: true }); return tabs?.[0] || null; }
+  catch { return null; }
 }
 
 async function probeTab(tabId, url, initiator) {
-    try {
-        const resp = await chrome.tabs.sendMessage(tabId, { command: 'probeMediaUrl', url, initiator });
-        return !!(resp && resp.match);
-    } catch (_) {
-        return false;
-    }
+  try {
+    const resp = await chrome.tabs.sendMessage(tabId, { command: 'probeMediaUrl', url, initiator });
+    return !!(resp && resp.match);
+  } catch (_) {
+    return false;
+  }
 }
 
 async function sameSourceInPage(tabId, initiator) {
-    try {
-        const [result] = await chrome.scripting.executeScript({
-            target: { tabId },
-            func: (init) => {
-                let isSame = false;
-                try {
-                    if (typeof init === 'string' && init) {
-                        isSame = window.location.href.startsWith(init);
-                        if (!isSame) {
-                            const frames = document.getElementsByTagName('iframe');
-                            for (const f of frames) {
-                                if (f.src && f.src.startsWith(init)) { isSame = true; break; }
-                            }
-                        }
-                    }
-                } catch (_) { /* ignore */ }
-                return isSame;
-            },
-            args: [initiator]
-        });
-        return !!result?.result;
-    } catch (_) {
-        return false;
-    }
+  try {
+    const [result] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: (init) => {
+        let isSame = false;
+        try {
+          if (typeof init === 'string' && init) {
+            isSame = window.location.href.startsWith(init);
+            if (!isSame) {
+              const frames = document.getElementsByTagName('iframe');
+              for (const f of frames) {
+                if (f.src && f.src.startsWith(init)) { isSame = true; break; }
+              }
+            }
+          }
+        } catch (_) { /* ignore */ }
+        return isSame;
+      },
+      args: [initiator]
+    });
+    return !!result?.result;
+  } catch (_) {
+    return false;
+  }
 }
 
 chrome.webRequest.onBeforeRequest.addListener(async (details) => {
-    const url = details.url || '';
-    if (!mediaRegex.test(url)) return;
+  const url = details.url || '';
+  if (!mediaRegex.test(url)) return;
 
-    let tabId = details.tabId;
-    // console.log("Request:", { tabId, url });
+  let tabId = details.tabId;
+  // console.log("Request:", { tabId, url });
 
-    if (tabId == null || tabId < 0) {
-        const initiator = details.initiator || '';
-        const active = await getActiveTab();
+  if (tabId == null || tabId < 0) {
+    const initiator = details.initiator || '';
+    const active = await getActiveTab();
 
-        if (active) {
-            const activeMatch = await probeTab(active.id, url, initiator);
-            if (activeMatch) tabId = active.id;
-        }
-
-        if (tabId == null || tabId < 0) {
-            try {
-                const tabs = await chrome.tabs.query({});
-                for (const t of tabs) {
-                    const ok = await probeTab(t.id, url, initiator);
-                    if (ok) { tabId = t.id; break; }
-                }
-            } catch (_) { /* ignore */ }
-        }
-
-        if ((tabId == null || tabId < 0) && active && initiator) {
-            const same = await sameSourceInPage(active.id, initiator);
-            if (same) tabId = active.id;
-        }
+    if (active) {
+      const activeMatch = await probeTab(active.id, url, initiator);
+      if (activeMatch) tabId = active.id;
     }
 
-    if (tabId != null && tabId >= 0) setLatestForTab(tabId, url, details.initiator || '');
+    if (tabId == null || tabId < 0) {
+      try {
+        const tabs = await chrome.tabs.query({});
+        for (const t of tabs) {
+          const ok = await probeTab(t.id, url, initiator);
+          if (ok) { tabId = t.id; break; }
+        }
+      } catch (_) { /* ignore */ }
+    }
+
+    if ((tabId == null || tabId < 0) && active && initiator) {
+      const same = await sameSourceInPage(active.id, initiator);
+      if (same) tabId = active.id;
+    }
+  }
+
+  if (tabId != null && tabId >= 0) setLatestForTab(tabId, url, details.initiator || '');
 }, { urls: ["<all_urls>"] });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-    tabIdToLatest.delete(tabId);
+  tabIdToLatest.delete(tabId);
 });
 
 // ------------------- MESSAGE HANDLER (POPUP <-> BACKGROUND) -------------------
@@ -147,24 +149,73 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const tabId = message.tabId;
     // const data = latestMedia[tabId] || null;
     // const { tabId } = message;
-    const data = tabIdToLatest.get(tabId) || { } ;
-    console.log(`Popup requested data for its tab (${tabId}):`, data.lastAny,tabIdToLatest);
-        sendResponse({
-            tabUrl: data.tabUrl ?? null,
-            lastAny: data.lastAny ?? null,
-            m3u8: data.m3u8 ?? null,
-            ts: data.ts ?? null,
-            flv: data.flv ?? null,
-            language: data.language ?? null,
-            iframeSrc: data.iframeSrc ?? null
-        });
+    const data = tabIdToLatest.get(tabId) || {};
+    console.log(`Popup requested data for its tab (${tabId}):`, data.lastAny, tabIdToLatest);
+    sendResponse({
+      tabUrl: data.tabUrl ?? null,
+      lastAny: data.lastAny ?? null,
+      m3u8: data.m3u8 ?? null,
+      ts: data.ts ?? null,
+      flv: data.flv ?? null,
+      language: data.language ?? null,
+      iframeSrc: data.iframeSrc ?? null
+    });
 
-// =============================================================================================================    
+    // =============================================================================================================    
 
-    }else if (message.type === "SAVE_JOB") {
-      console.log("💾 Saving job in background:", message);
-      // const reply = handleSaveJob(message).then(sendResponse);
-      handleSaveJob(message)
+  } else if (message.type === "RESOLVE_IP") {
+    const hostname = new URL(message.url).hostname;
+
+    async function fastIPv4(host) {
+      const response = await fetch(`https://dns.google/resolve?name=${host}&type=A`);
+      const data = await response.json();
+      const record = data.Answer?.find(a => a.type === 1);
+      return record ? record.data : null;
+    }
+
+    async function recursiveIPv4(host) {
+      async function resolve(hostname) {
+        const res = await fetch(`https://dns.google/resolve?name=${hostname}&type=A`);
+        const data = await res.json();
+
+        if (!data.Answer) return null;
+
+        for (const ans of data.Answer) {
+          if (ans.type === 1) return ans.data;      // A record
+          if (ans.type === 5) return resolve(ans.data.replace(/\.$/, "")); // CNAME
+        }
+        return null;
+      }
+      return await resolve(host);
+    }
+
+    (async () => {
+      // 1️⃣ Try FAST first
+      const fast = await fastIPv4(hostname);
+
+      if (fast) {
+        console.log("⚡ FAST IPv4:", fast);
+        sendResponse({ ip: fast, method: "FAST" });
+        return;
+      }
+
+      // 2️⃣ Fallback to recursive
+      const rec = await recursiveIPv4(hostname);
+      console.log("🔍 RECURSIVE IPv4:", rec);
+      sendResponse({ ip: rec, method: "RECURSIVE" });
+    })();
+
+    return true;
+  }
+
+
+
+  // =============================================================================================================    
+
+  else if (message.type === "SAVE_JOB") {
+    console.log("💾 Saving job in background:", message);
+    // const reply = handleSaveJob(message).then(sendResponse);
+    handleSaveJob(message)
       .then((reply) => {
         console.log("Reply from handleSaveJob:", reply);
         sendResponse(reply);
@@ -173,26 +224,26 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         console.error("Error in handleSaveJob:", err);
         sendResponse({ status: "error", error: err.message });
       });
-      return true; // ✅ Keep channel open for async response
+    return true; // ✅ Keep channel open for async response
 
 
-// =============================================================================================================     
+    // =============================================================================================================     
 
-    }else if (message.action === "openAndCapture" && message.platform) {
-          // const urls = message.urls || [];
-          // const formData = message.formData || {};
-          const originalTabId = message.originalTabId || sender?.tab?.id;
-          const platform = message.platform;
+  } else if (message.action === "openAndCapture" && message.platform) {
+    // const urls = message.urls || [];
+    // const formData = message.formData || {};
+    const originalTabId = message.originalTabId || sender?.tab?.id;
+    const platform = message.platform;
 
-          (async () => {
-            if (!automationRunning) {
-              await runBatchAutomation(message.platform);
-            } else {
-              console.log("⚙️ Already running, ignoring duplicate trigger.");
-            }
-          })();
-          return true; // also async
-    } 
+    (async () => {
+      if (!automationRunning) {
+        await runBatchAutomation(message.platform);
+      } else {
+        console.log("⚙️ Already running, ignoring duplicate trigger.");
+      }
+    })();
+    return true; // also async
+  }
 });
 
 // ---------- SAVE JOB HANDLER ----------
@@ -210,7 +261,7 @@ async function handleSaveJob({ url, platform }) {
       req.onerror = () => reject(req.error);
     });
 
-    if (allJobs.length >= 1000) {
+    if (allJobs.length >= 100) {
       console.warn("⚠️ Job limit reached for", platform);
       return { status: "limit" };
     }
@@ -231,7 +282,8 @@ async function handleSaveJob({ url, platform }) {
   }
 }
 
-const WEBHOOK_URL = "https://webhook.site/d31711bc-879a-4056-9e3c-e6142115f170";
+// const WEBHOOK_URL = "https://webhook.site/d31711bc-879a-4056-9e3c-e6142115f170";
+const WEBHOOK_URL = `https://${API_ENDPOINT}/api/SaveScreenshot/post-urls`;
 
 // MAIN LOOP — Run until all jobs finished or stopped
 async function runBatchAutomation(platform = "youtube") {
@@ -251,21 +303,24 @@ async function runBatchAutomation(platform = "youtube") {
         break;
       }
 
-      console.log(`📦 Processing new batch of ${jobs.length} jobs...`);
-      await Promise.all(jobs.map(j => updateJob(j.url, platform, { status: "capturing" })));
+      // console.log(`📦 Processing new batch of ${jobs.length} jobs...`,jobs);
+      // await Promise.all(jobs.map(j => updateJob(j.url, platform, { status: "capturing" })));
 
       // 🖼 Capture screenshots
       const batchScreenshots = [];
       for (const job of jobs) {
         try {
-          const blob = await captureMidFrameScreenshot(job.url);
-          batchScreenshots.push({ url: job.url, blob });
-          await updateJob(job.url, platform, { status: "captured" });
+          const blob = await captureMidFrameScreenshot(job.url, platform);
+          console.log("✅ Capture succeeded for:-----------------", job.urlId);
+          batchScreenshots.push({ urlId: job.urlId, blob });
+          // await updateJob(job.url, platform, { status: "captured" });
         } catch (err) {
           console.error("❌ Capture failed for:", job.url, err);
-          await updateJob(job.url, platform, { status: "capture_failed" });
+          await updateJob(job.url, platform, { status: "failed", error: "failed while capturinng Screenshot" });
         }
       }
+
+      console.log("📤 Uploading batch of", batchScreenshots.length, "screenshots...", batchScreenshots);
 
       // ⬆️ Upload the batch (with 3 retries)
       const uploaded = await uploadBatch(batchScreenshots, platform);
@@ -287,13 +342,13 @@ async function runBatchAutomation(platform = "youtube") {
           if (retrySuccess) {
             success = true;
             for (const job of jobs) await deleteJob(job.url, platform);
-              console.log("✅ Batch uploaded on retry.");
-            }
+            console.log("✅ Batch uploaded on retry.");
+          }
         }
 
         if (!success) {
           console.error("❌ All retries failed. Keeping jobs as 'failed'.");
-          for (const job of jobs) await updateJob(job.url, platform, { status: "upload_failed" });
+          for (const job of jobs) await updateJob(job.url, platform, { status: "failed", error: "failed while Uploading Screenshot" });
         }
       }
     }
@@ -305,94 +360,130 @@ async function runBatchAutomation(platform = "youtube") {
   }
 }
 
-async function captureMidFrameScreenshot(sourceUrl) {
+async function captureMidFrameScreenshot(sourceUrl, platform) {
+  // Open a new tab for the target video URL
   const tab = await chrome.tabs.create({ url: sourceUrl, active: true });
+  const tabId = tab.id;
 
-  try {
-    await waitForTabLoad(tab.id);
-    console.log("✅ Tab loaded for:", sourceUrl);
+  // Wait for the page to finish loading
+  await waitForTabLoad(tabId, platform);
 
-    // Extra wait for YouTube player scripts
-    await new Promise((r) => setTimeout(r, 2000));
+  // --------------------------
+  // 🎬 YOUTUBE MID-FRAME
+  // --------------------------
+  if (platform === "youtube") {
+    console.log("🎬 Capturing mid-frame screenshot for YouTube video:", sourceUrl);
 
-    // Injected script runs inside tab
-    const [result] = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: async () => {
-        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    try {
+      // Inject script into the tab to position the video at the mid-frame
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: async () => {
+          const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+          let video;
 
-        // 🔹 Detect if ad is showing
-        for (let i = 0; i < 20; i++) {
-          if (
-            document.querySelector('.ad-showing') ||
-            document.querySelector('.ytp-ad-player-overlay') ||
-            document.querySelector('.ytp-ad-preview-text')
-          ) {
-            throw new Error("Ad detected");
+          // Try to find the main YouTube video element
+          for (let i = 0; i < 20; i++) {
+            video = document.querySelector("video.html5-main-video");
+            if (video && video.readyState >= 2 && video.duration) break;
+            await wait(350);
           }
-          await wait(500);
-        }
 
-        // 🔹 Wait for main video element
-        let video;
-        for (let i = 0; i < 30; i++) {
-          video = document.querySelector("video");
-          if (video && video.readyState >= 2) break;
-          await wait(500);
-        }
-        if (!video) throw new Error("No playable <video> found");
+          if (!video) throw new Error("No video element found");
 
-        // Set mid frame
-        video.muted = true;
-        video.currentTime = video.duration / 2;
+          // Prepare the video
+          video.muted = true;
+          video.currentTime = video.duration / 2;   // Go to mid-point
 
-        await new Promise((resolve, reject) => {
-          const handleSeeked = async () => {
-            video.removeEventListener("seeked", handleSeeked);
-            try {
+          // Wait for seek and capture the frame
+          await new Promise((resolve) => {
+            video.onseeked = async () => {
               video.play();
-              await wait(300);
+              await wait(200);
               video.pause();
               resolve();
-            } catch (err) {
-              reject(err);
-            }
-          };
-          video.addEventListener("seeked", handleSeeked);
-        });
-        return true;
-      },
-    });
+            };
+          });
+        },
+      });
 
-    if (!result?.result) throw new Error("No video processed");
+      // Capture the visible area of the tab as a screenshot
+      const screenshot = await chrome.tabs.captureVisibleTab();
 
-    // Capture visible tab
-    const screenshotDataUrl = await chrome.tabs.captureVisibleTab();
-    const overlayBlob = await embedTextOnImage(screenshotDataUrl, sourceUrl);
-    return overlayBlob;
+      // Add overlay text (URL + timestamp)
+      const overlayBlob = await embedTextOnImage(screenshot, sourceUrl);
 
-  } catch (err) {
-    // 🔹 Handle known failure types
-    if (err.message.includes("Ad detected")) {
-      console.warn(`⛔ Skipped due to ad: ${sourceUrl}`);
-      throw new Error("AdDetected");
-    } else if (err.message.includes("No playable")) {
-      throw new Error("VideoNotFound");
-    } else if (err.message.includes("ERR_CONNECTION")) {
-      throw new Error("NetworkError");
-    } else if (err.message.includes("Extension context invalidated")) {
-      throw new Error("UserInterrupted");
-    } else {
-      throw new Error("UnknownError: " + err.message);
-    }
-  } finally {
-    // Always clean up tab
-    try {
-      await chrome.tabs.remove(tab.id);
-    } catch (_) {
-      console.warn("Tab already closed or interrupted");
+      // Return the final image blob
+      return overlayBlob;
+
+    } catch (error) {
+      console.error("❌ Failed to capture mid-frame screenshot:", error);
+      return null;
+    } finally {
+      // Close the tab once done (success or failure)
+      await chrome.tabs.remove(tabId);
     }
   }
+
+  // --------------------------
+  // 🎬 INSTAGRAM / FACEBOOK MID-FRAME
+  // --------------------------
+  if (platform === "facebook" || platform === "instagram") {
+    console.log("🎬 Capturing mid-frame screenshot for Facebook/Instagram video:", sourceUrl);
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        func: async () => {
+          const delay = (ms) => new Promise(res => setTimeout(res, ms));
+
+          function domReady() {
+            return new Promise(resolve => {
+              if (document.readyState === "complete" || document.readyState === "interactive") {
+                resolve();
+              } else {
+                document.addEventListener("DOMContentLoaded", resolve, { once: true });
+              }
+            });
+          }
+
+          function checkDead() {
+            return (
+              document.body.innerText.includes("unavailable") ||
+              document.body.innerText.includes("isn't available")
+            );
+          }
+
+          await domReady();
+          await delay(500);
+
+          if (checkDead()) return "Dead";
+
+          // Optional video mute
+          const video = document.querySelector("video");
+          if (video) video.muted = true;
+
+          await delay(300);
+
+          return "Ready";
+        }
+      });
+
+      // Screenshot
+      const screenshot = await chrome.tabs.captureVisibleTab();
+      return await embedTextOnImage(screenshot, sourceUrl);
+
+    } catch (err) {
+      console.error("❌ IG/FB mid-frame capture failed:", err);
+      return null;
+
+    } finally {
+      await chrome.tabs.remove(tabId);
+    }
+  }
+
+  console.warn("⚠️ Unknown platform:", platform);
+  return null;
+
 }
 
 
@@ -403,13 +494,26 @@ async function uploadBatch(batchScreenshots, platform) {
   try {
     const form = new FormData();
     batchScreenshots.forEach((item, index) => {
-      form.append(`file${index + 1}`, item.blob, `capture_${index + 1}.png`);
-      form.append(`url${index + 1}`, item.url);
+      const screenshotFile = new File([item.blob], "screenshot.png", { type: "image/jpeg" });
+      form.append(`urls[${index}].url_Id`, item.urlId);
+      form.append(`urls[${index}].screenshot`, screenshotFile);
     });
     form.append("platform", platform);
 
-    const res = await fetch(WEBHOOK_URL, { method: "POST", body: form });
+    for (const [key, value] of form.entries()) {
+      console.log(key, value instanceof Blob ? `[Blob ${value.type}, ${value.size} bytes]` : value);
+    }
+    console.log("🛰 Uploading batch of", batchScreenshots.length, "screenshots...", form);
+
+    const res = await fetch(`https://${API_ENDPOINT}/api/SaveScreenshot/post-urls`,
+      { method: "POST", body: form });
     console.log("🛰 Upload response:", res.status);
+    const response = await res.json();
+    console.log("🛰 Upload response data:", response);
+    if (!res.ok) {
+      const errorText = await res.text();
+      console.error("❌ Upload failed with status", res.status, ":", errorText);
+    }
     return res.ok;
   } catch (err) {
     console.error("❌ Upload batch failed:", err);
@@ -420,29 +524,56 @@ async function uploadBatch(batchScreenshots, platform) {
 // -------------------------------------------------------------
 // 🧱 Utilities
 // -------------------------------------------------------------
-function waitForTabLoad(tabId) {
-  return new Promise((resolve) => {
+function waitForTabLoad(tabId, platform) {
+  return new Promise(async (resolve) => {
+    console.log(`⏳ Waiting for tab ${tabId} to load...`);
+
+    // 1️⃣ Check if tab is ALREADY loaded
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      if (tab && tab.status === "complete") {
+        console.log(`✅ Tab ${tabId} was already loaded.`);
+        if (platform === "youtube") setTimeout(resolve, 500);
+        else resolve();
+        return;
+      }
+    } catch (err) {
+      console.warn("⚠️ Could not check tab status:", err);
+    }
+
+    // 2️⃣ Setup Listener
     const listener = (updatedTabId, info) => {
       if (updatedTabId === tabId && info.status === "complete") {
         chrome.tabs.onUpdated.removeListener(listener);
-        setTimeout(resolve, 500); // Wait for player to init
+        console.log(`✅ Tab ${tabId} finished loading (listener).`);
+        if (platform === "youtube") setTimeout(resolve, 500);
+        else resolve();
       }
     };
     chrome.tabs.onUpdated.addListener(listener);
+
+    // 3️⃣ Safety Timeout (10 seconds)
+    setTimeout(() => {
+      if (chrome.tabs.onUpdated.hasListener(listener)) {
+        chrome.tabs.onUpdated.removeListener(listener);
+        console.warn(`⚠️ Tab ${tabId} load TIMED OUT after 10s. Proceeding anyway...`);
+        resolve(); // Force proceed
+      }
+    }, 10000);
   });
 }
 
 function dataURLToBlob(dataUrl) {
-    const [header, base64] = dataUrl.split(',');
-    const mime = header.match(/:(.*?);/)[1];
-    const binary = atob(base64);
-    const len = binary.length;
-    const buf = new ArrayBuffer(len);
-    const view = new Uint8Array(buf);
-    for (let i = 0; i < len; i++) {
-        view[i] = binary.charCodeAt(i);
-    }
-    return new Blob([buf], { type: mime });
+  const [header, base64] = dataUrl.split(',');
+  const mime = header.match(/:(.*?);/)[1];
+  const binary = atob(base64);
+  const len = binary.length;
+  const buf = new ArrayBuffer(len);
+  const view = new Uint8Array(buf);
+  for (let i = 0; i < len; i++) {
+    view[i] = binary.charCodeAt(i);
+  }
+  return new Blob([buf], { type: mime });
 }
 
 
@@ -498,90 +629,88 @@ async function embedTextOnImage(imageDataUrl, url) {
 
 // ------------------- Collect language + iframe info -------------------
 async function collectMediaInfo(tabId, initiator) {
-	// 1) Tab URL
-	let tabUrl = null;
-	try {
-		const tab = await chrome.tabs.get(tabId);
-		tabUrl = tab?.url || null;
-	} catch (_) {}
+  // 1) Tab URL
+  let tabUrl = null;
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    tabUrl = tab?.url || null;
+  } catch (_) { }
 
-	// 2) Page language (human name or full tag) + matching iframe src (if any)
-	let language = null;
-	let iframeSrc = null;
-	try {
-		const [res] = await chrome.scripting.executeScript({
-			target: { tabId },
-			func: (init) => {
-				const langTag = document.documentElement?.lang || navigator.language || null;
+  // 2) Page language (human name or full tag) + matching iframe src (if any)
+  let language = null;
+  let iframeSrc = null;
+  try {
+    const [res] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: (init) => {
+        const langTag = document.documentElement?.lang || navigator.language || null;
 
-				// Try to get a human-readable language name if supported
-				let humanLang = null;
-				try {
-					if (langTag && typeof Intl?.DisplayNames === 'function') {
-						const dn = new Intl.DisplayNames(['en'], { type: 'language' });
-						humanLang = dn.of(langTag) || null;
-					}
-				} catch (_) {}
+        // Try to get a human-readable language name if supported
+        let humanLang = null;
+        try {
+          if (langTag && typeof Intl?.DisplayNames === 'function') {
+            const dn = new Intl.DisplayNames(['en'], { type: 'language' });
+            humanLang = dn.of(langTag) || null;
+          }
+        } catch (_) { }
 
-				let matched = null;
-				try {
-					if (init && typeof init === 'string') {
-						const frames = document.getElementsByTagName('iframe');
-						for (const f of frames) {
-							if (f.src && f.src.startsWith(init)) { matched = new URL(f.src).href; break; }
-						}
-					}
-				} catch (_) {}
+        let matched = null;
+        try {
+          if (init && typeof init === 'string') {
+            const frames = document.getElementsByTagName('iframe');
+            for (const f of frames) {
+              if (f.src && f.src.startsWith(init)) { matched = new URL(f.src).href; break; }
+            }
+          }
+        } catch (_) { }
 
         // Fallback: if no match via initiator, collect iframe URLs and pick one sensible candidate
-				if (!matched) {
-					try {
-						const iframeUrls = new Set();
-						// collect iframes
-						document.querySelectorAll('iframe').forEach((iframe) => {
-							let src = iframe.getAttribute('src');
-							if (!src) return;
-							// normalize protocol-relative URLs
-							if (src.startsWith('//')) src = (location.protocol === 'http:' ? 'http:' : 'https:') + src;
-							if (!/^https?:/i.test(src)) return;
-							try { src = new URL(src, location.href).href; } catch (_) { return; }
-							iframeUrls.add(src);
-						});
+        if (!matched) {
+          try {
+            const iframeUrls = new Set();
+            // collect iframes
+            document.querySelectorAll('iframe').forEach((iframe) => {
+              let src = iframe.getAttribute('src');
+              if (!src) return;
+              // normalize protocol-relative URLs
+              if (src.startsWith('//')) src = (location.protocol === 'http:' ? 'http:' : 'https:') + src;
+              if (!/^https?:/i.test(src)) return;
+              try { src = new URL(src, location.href).href; } catch (_) { return; }
+              iframeUrls.add(src);
+            });
 
-						const allIframeUrls = [...iframeUrls];
-						if (allIframeUrls.length === 1) {
-							matched = allIframeUrls[0];
-						} else if (allIframeUrls.length > 1) {
-							const blacklist = /chatango|ads|advert|recaptcha|youtube|vimeo|facebook|doubleclick|googletag/i;
-							const keyword = /embed|stream|player|watch|court|channel|video/i;
-							const filtered = allIframeUrls.filter((url) => !blacklist.test(url) && keyword.test(url));
-							matched = (filtered[0] || allIframeUrls[0]) || null;
-						}
-					} catch (_) { /* ignore */ }
-				}
+            const allIframeUrls = [...iframeUrls];
+            if (allIframeUrls.length === 1) {
+              matched = allIframeUrls[0];
+            } else if (allIframeUrls.length > 1) {
+              const blacklist = /chatango|ads|advert|recaptcha|youtube|vimeo|facebook|doubleclick|googletag/i;
+              const keyword = /embed|stream|player|watch|court|channel|video/i;
+              const filtered = allIframeUrls.filter((url) => !blacklist.test(url) && keyword.test(url));
+              matched = (filtered[0] || allIframeUrls[0]) || null;
+            }
+          } catch (_) { /* ignore */ }
+        }
 
-				// Prefer full human-readable language; else full tag
-				return { language: humanLang || langTag, matched };
-			},
-			args: [initiator || '']
-		});
-		language = res?.result?.language || null;
-		iframeSrc = res?.result?.matched || null;
-	} catch (_) {}
+        // Prefer full human-readable language; else full tag
+        return { language: humanLang || langTag, matched };
+      },
+      args: [initiator || '']
+    });
+    language = res?.result?.language || null;
+    iframeSrc = res?.result?.matched || null;
+  } catch (_) { }
 
-	// 3) Merge into map
-	const current = tabIdToLatest.get(tabId) || {
-		tabUrl: null, lastAny: null, m3u8: null, ts: null, flv: null, language: null, iframeSrc: null
-	};
-	if (tabUrl) current.tabUrl = tabUrl;
-	if (language) current.language = language;
-	if (iframeSrc) current.iframeSrc = iframeSrc;
-	tabIdToLatest.set(tabId, current);
+  // 3) Merge into map
+  const current = tabIdToLatest.get(tabId) || {
+    tabUrl: null, lastAny: null, m3u8: null, ts: null, flv: null, language: null, iframeSrc: null
+  };
+  if (tabUrl) current.tabUrl = tabUrl;
+  if (language) current.language = language;
+  if (iframeSrc) current.iframeSrc = iframeSrc;
+  tabIdToLatest.set(tabId, current);
 }
 
-
 // ------------------- ✅ YOUTUBE CAPTURE HANDLING -------------------
-
 
 // Listener for URL changes in any tab
 // chrome.runtime.onMessage.addListener(async (msg, sender) => {
@@ -610,21 +739,21 @@ async function collectMediaInfo(tabId, initiator) {
 
 function sendMessageToTab(tabId, message, retryCount = 0) {
   chrome.tabs.sendMessage(tabId, message, response => {
-      if (chrome.runtime.lastError) {
-          // Retry sending the message if there was an error (e.g., the content script isn't ready)
-          if (retryCount < 3) {  // Limit the number of retries to avoid infinite loops
-              setTimeout(() => {
-                  sendMessageToTab(tabId, message, retryCount + 1);
-              }, 1000); // Wait for 1 second before retrying
-          } else {
-              console.error("Failed to send message after retries", chrome.runtime.lastError);
-          }
-      } else if (!response.received) {
-          // Optionally handle case where no valid response was received
-          console.log("No valid response received, handling...");
+    if (chrome.runtime.lastError) {
+      // Retry sending the message if there was an error (e.g., the content script isn't ready)
+      if (retryCount < 3) {  // Limit the number of retries to avoid infinite loops
+        setTimeout(() => {
+          sendMessageToTab(tabId, message, retryCount + 1);
+        }, 1000); // Wait for 1 second before retrying
       } else {
-            console.log("No thread ID received");
-          }
+        console.error("Failed to send message after retries", chrome.runtime.lastError);
+      }
+    } else if (!response.received) {
+      // Optionally handle case where no valid response was received
+      console.log("No valid response received, handling...");
+    } else {
+      console.log("No thread ID received");
+    }
   });
 }
 
@@ -666,9 +795,8 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
 
 
 
-
 // Listener for browser startup
 // chrome.runtime.onStartup.addListener(() => {
 //   console.log("On startup is running");
-//   userDetails(); 
+//   userDetails();
 // });

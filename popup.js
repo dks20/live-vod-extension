@@ -11,32 +11,33 @@
  */
 
 // ============ ES6 MODULE IMPORTS ============
-import { checkLoginStatus, fetchDropdownData, submitDiscoveryData , saveURLsToServer } from './api.js';
-import { displayErrorMessage as showError, 
-  displaySuccessMessage as showSuccess, 
-  displayLoadingErrorMessage as showErrorMessage, 
+import { checkLoginStatus, fetchDropdownData, submitDiscoveryData, saveURLsToServer } from './api.js';
+import {
+  displayErrorMessage as showError,
+  displaySuccessMessage as showSuccess,
+  displayLoadingErrorMessage as showErrorMessage,
   setButtonState,
   hideLoadingMessage,
   hideErrorContainer,
   addTextOverlay
 } from './js/utils/ui.js';
-import { 
-  getCachedLoginData, 
-  cacheLoginData, 
-  saveEditedUrlsForCurrentTab, 
+import {
+  getCachedLoginData,
+  cacheLoginData,
+  saveEditedUrlsForCurrentTab,
   loadEditedUrlsForCurrentTab,
   clearEditedUrlsData,
   saveKeywordDefault,
   loadKeywordDefault,
   deleteKeywordDefault,
   getYoutubeUrls,
-  openDB, addJob, jobExists, getAllJobs,deleteJob
+  openDB, addJob, jobExists, getAllJobs, deleteJob
 } from './js/utils/storage.js';
 import { validateFormData, setupWordCounterForInput as setupWordCounter } from './js/utils/validation.js';
-import { 
-  loadDropdownData, 
-  initializeAllDropdowns, 
-  initializeDefaultValues, 
+import {
+  loadDropdownData,
+  initializeAllDropdowns,
+  initializeDefaultValues,
   getSelectedValue,
 } from './js/modules/dropdowns.js';
 
@@ -71,17 +72,24 @@ const elements = {
 
 
 
-function displayUi(page, currentUrl = "") {
+
+
+function displayUi(platform, currentUrl = "") {
   const hide = ids => ids.forEach(id => (document.getElementById(id).style.display = "none"));
   const hideParent = ids => ids.forEach(id => (document.getElementById(id).parentElement.style.display = "none"));
   const show = ids => ids.forEach(id => (document.getElementById(id).style.display = "block"));
 
   // Hide everything first
-  
-  if (page === "youtube" || page === "facebook") {
-    hide([ "screenshotSection", "sourceUrlContainer", "m3u8UrlContainer", "getUrlsBtn", "clearCurrentUrlBtn"]);
-    hideParent([ "noteInput", "ddlInput1", "ddlInput2", "ddlInput3", "websiteLanguage"]);
-    show(["part1", "part2", "youtube-section","infringingUrlContainer"]);
+  if (platform === "youtube" || platform === "facebook" || platform === "instagram") {
+    hide(["screenshotSection", "sourceUrlContainer", "m3u8UrlContainer", "getUrlsBtn", "clearCurrentUrlBtn"]);
+    hideParent(["noteInput", "ddlInput1", "ddlInput2", "ddlInput3", "websiteLanguage"]);
+
+    // Showing quality of print dropdown for facebook
+    if (platform === "facebook") {
+      const qualtyOfPrintDropdown = document.querySelector('[data-dropdown="qualityOfPrint"]');
+      if (qualtyOfPrintDropdown) qualtyOfPrintDropdown.closest('.input-group').style.display = 'block';
+    }
+    show(["part1", "part2", "youtube-section", "infringingUrlContainer"]);
     elements.currentInfringingUrlInput.value = currentUrl || "Not Found";
     const submitButton = document.getElementById('sendToMediaScan');
     if (submitButton) submitButton.textContent = 'Send all to Mediascan';
@@ -94,7 +102,7 @@ function displayUi(page, currentUrl = "") {
     const searchEngineInput = document.querySelector('[data-selected-id="1"]');
     if (searchEngineInput) searchEngineInput.closest('.input-group').style.display = 'none';
 
-    const infringementDropdown = document.querySelector('[data-dropdown="Tv_Channels"]');
+    const infringementDropdown = document.querySelector('[data-dropdown="tvChannels"]');
     if (infringementDropdown) infringementDropdown.closest('.input-group').style.display = 'none';
 
   } else {
@@ -103,30 +111,101 @@ function displayUi(page, currentUrl = "") {
 }
 
 
+function toggleMediaScanButton(total, checked) {
+  const submitButton = document.getElementById('sendToMediaScan');
+  if (!submitButton) return;
+
+  // When all URLs are checked, show the button
+  if (total > 0 && total === checked) {
+    submitButton.style.display = 'block';
+  } else {
+    submitButton.style.display = 'none';
+  }
+
+  // (Optional) reset its text every time it appears
+  submitButton.textContent = 'Send all to Mediascan';
+}
+
+
+function exportFailedJobsToCSV(failedJobs) {
+  if (!failedJobs || failedJobs.length === 0) {
+    showError("No failed URLs to export.", 2500);
+    return;
+  }
+
+  // Define CSV headers
+  const headers = ["URL", "Error", "Client", "Asset"];
+
+  // Convert to CSV rows
+  const rows = failedJobs.map(job => [
+    `"${job.url || ""}"`,
+    `"${job.error || ""}"`,
+    `"${job.client || ""}"`,
+    `"${job.asset || ""}"`
+  ].join(","));
+
+  // Combine header + rows
+  const csvContent = [headers.join(","), ...rows].join("\n");
+
+  // Create a blob for download
+  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+
+  // Create and trigger a download link
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `failed_urls_${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}.csv`;
+  document.body.appendChild(link);
+  link.click();
+
+  // Clean up
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+
+  showSuccess(`Exported ${failedJobs.length} failed URL(s) to CSV.`, 2500);
+}
+
 
 /**
- * Renders the list of Youtube URLs into the url-box.
+ * Renders only pending URLs into the url-box, but counts all statuses.
  */
-async function populateSimpleUrlList(urls = []) {
+async function populateSimpleUrlList(urls = [], platform = "youtube") {
   const box = elements.youtubeUrlList;
   box.innerHTML = "";
 
   // ---- Handle empty case ----
   if (!urls.length) {
     box.innerHTML = `<p style="padding:8px;text-align:center;color:#777;">No URLs saved yet.</p>`;
-    updateUrlCounts(0, 0, 0);
+    updateUrlCounts(0, 0, 0, 0);
     return;
   }
 
+  // ---- Counters ----
   let total = urls.length;
   let pendingCount = 0;
   let checkedCount = 0;
+  let failedCount = 0;
 
-  // ---- Create each URL row ----
+  // ---- Filter only pending ----
+  const pendingUrls = urls.filter(item => item.status === "pending");
+
+  // ---- Count all types ----
   urls.forEach(item => {
+    if (item.status === "pending") pendingCount++;
+    if (item.checked) checkedCount++;
+    if (item.status === "failed") failedCount++;
+  });
+
+  // ---- If no pending URLs ----
+  if (!pendingUrls.length) {
+    box.innerHTML = `<p style="padding:8px;text-align:center;color:#777;">No pending URLs.</p>`;
+    updateUrlCounts(total, pendingCount, checkedCount, failedCount);
+    return;
+  }
+
+  // ---- Render pending URLs only ----
+  pendingUrls.forEach(item => {
     const { url, status, checked } = item;
-    if (status === "pending") pendingCount++;
-    if (checked) checkedCount++;
 
     const div = document.createElement("div");
     div.style.cssText = `
@@ -163,8 +242,8 @@ async function populateSimpleUrlList(urls = []) {
     statusContainer.style.alignItems = "center";
     statusContainer.style.gap = "4px";
 
-    // “NEW” tag for pending OR unchecked URLs
-    if (status === "pending" || !checked) {
+    // “NEW” tag for pending or unchecked URLs
+    if (status === "pending" && !checked) {
       const newTag = document.createElement("span");
       newTag.textContent = "New";
       newTag.style.cssText = `
@@ -175,29 +254,29 @@ async function populateSimpleUrlList(urls = []) {
         border-radius:3px;
         font-size:10px;
         font-weight:700;
-        border: 1px solid #000000ff;
+        border: 1px solid #000;
       `;
       statusContainer.appendChild(newTag);
     }
 
     // --- Status button ---
-    const statusBtn = document.createElement("button");
-    statusBtn.textContent = status === "checked" ? "C" : "P";
-    statusBtn.className = "status-btn";
-    statusBtn.dataset.url = url;
-    statusBtn.style.cssText = `
-      min-width: 20px;
-      background-color: ${status === "checked" ? "#28a745" : "#ffc107"};
-      border: none;
-      color: #333;
-      font-size: 12px;
-      font-weight: 800;
-      padding: 2px 3px;
-      border-radius: 50px;
-      cursor: default;
-      margin-right: 10px;
-    `;
-    statusContainer.appendChild(statusBtn);
+    // const statusBtn = document.createElement("button");
+    // statusBtn.textContent = "P";
+    // statusBtn.className = "status-btn";
+    // statusBtn.dataset.url = url;
+    // statusBtn.style.cssText = `
+    //   min-width: 20px;
+    //   background-color: #ffde21;
+    //   border: none;
+    //   color: #333;
+    //   font-size: 12px;
+    //   font-weight: 800;
+    //   padding: 2px 3px;
+    //   border-radius: 50px;
+    //   cursor: default;
+    //   margin-right: 10px;
+    // `;
+    // statusContainer.appendChild(statusBtn);
 
     // --- Delete button ---
     const del = document.createElement("button");
@@ -205,7 +284,7 @@ async function populateSimpleUrlList(urls = []) {
     del.style.cssText = `
       width: 17px;
       height: 17px;
-      background-color:#000000ff;
+      background-color:#000;
       border: none;
       color: #fff;
       font-size: 9px;
@@ -220,9 +299,9 @@ async function populateSimpleUrlList(urls = []) {
     del.onclick = async () => {
       if (!confirm("Delete this URL?")) return;
       try {
-        await deleteJob(url, currentPage);
-        const updated = await getAllJobs(currentPage);
-        populateSimpleUrlList(updated, currentPage);
+        await deleteJob(url, platform);
+        const updated = await getAllJobs(platform);
+        populateSimpleUrlList(updated, platform);
       } catch (err) {
         console.error("❌ Error deleting job:", err);
         alert("Failed to delete job. Check console for details.");
@@ -233,12 +312,14 @@ async function populateSimpleUrlList(urls = []) {
     box.appendChild(div);
   });
 
-  // ---- Update Counts ----
-  updateUrlCounts(total, pendingCount, checkedCount);
+  // ---- Update counts ----
+  updateUrlCounts(total, pendingCount, checkedCount, failedCount);
+
+  toggleMediaScanButton(total, checkedCount)
 }
 
 
-function updateUrlCounts(total, pending, checked) {
+function updateUrlCounts(total, pending, checked, failed) {
   let counterBox = document.getElementById("urlCountBox");
   if (!counterBox) {
     counterBox = document.createElement("div");
@@ -254,28 +335,60 @@ function updateUrlCounts(total, pending, checked) {
 
   counterBox.innerHTML = `
     Total: ${total} |
+    Checked: <span style="color:#28a745;">${checked}</span> |
     Pending: <span style="color:#ffc107;">${pending}</span> |
-    Checked: <span style="color:#28a745;">${checked}</span>
+    Failed: ${failed > 0
+      ? `<span id="failedCount" style="color:#c30010; cursor:pointer; text-decoration:underline;">${failed}</span>`
+      : `<span style="color:#c30010;">${failed}</span>`
+    }
   `;
+
+  // ✅ Attach click listener (only if failed > 0)
+  if (failed > 0) {
+    const failedEl = document.getElementById("failedCount");
+    if (failedEl) {
+      failedEl.addEventListener("click", async () => {
+        try {
+          const platform = currentPage || "youtube";
+          const allJobs = await getAllJobs(platform);
+          const failedJobs = allJobs.filter(job => job.status === "failed");
+
+          if (!failedJobs.length) {
+            showError("No failed URLs found.", 2000);
+            return;
+          }
+
+          exportFailedJobsToCSV(failedJobs); // 🔥 the helper we built earlier
+          failedJobs.forEach(async (job) => {
+            console.log("failed job url------------------", job.url);
+            await deleteJob(job.url, platform);
+          });
+          updateUrlCounts(total, pending, checked, 0);
+        } catch (err) {
+          console.error("Error fetching failed jobs:", err);
+          showError("Couldn't load failed URLs.", 2000);
+        }
+      });
+    }
+  }
 }
 
 
 // ============ TOGGLE HANDLER ============
-async function setupToggle(data, activeUrl) {
+async function setupToggle(activeUrl) {
   const { toggle, toggleLabel, youtubeUrlList, screenshotSection } = elements;
   const checkStatusBtn = document.getElementById('checkStatusBtn');
-  const submitButton = document.getElementById('sendToMediaScan');
-  
+
   // Status check button for urls wheather they are already present in db or not 
-  checkStatusBtn.onclick = async() =>{
+  checkStatusBtn.onclick = async () => {
 
     // First Check client and assset selected or not
-      // Get form data
+    // Get form data
     var formData = getFormData(currentPage);
-    
+
     // Validate form data
-    const validation = await validateFormData(formData , currentPage);
-    console.log("validation---------------", validation , formData);
+    const validation = await validateFormData(formData, currentPage);
+    console.log("validation---------------", validation, formData);
     if (!validation.isValid) {
       // Handle missing fields
       if (validation.missingFields.length > 0) {
@@ -284,7 +397,7 @@ async function setupToggle(data, activeUrl) {
         setButtonState(checkStatusBtn, { text: "Field Missing", color: "red", shake: true, resetAfter: 1500 });
         return;
       }
-      
+
       // Handle invalid fields
       if (validation.invalidFields.length > 0) {
         const firstInvalid = validation.invalidFields[0];
@@ -293,32 +406,50 @@ async function setupToggle(data, activeUrl) {
         return;
       }
     }
-    setButtonState(checkStatusBtn, { text: "checking...", color: "gray", loading: true  });
-      // Get all source urls
-      const allurls = await getAllJobs(currentPage);
-      console.log("check " , allurls );
+    setButtonState(checkStatusBtn, { text: "checking...", color: "gray", loading: true });
+    // Get all source urls
+    const allurls = await getAllJobs(currentPage);
+    console.log("check ", allurls);
 
-      // Filter status and get urls only
-      const sourceUrls = []
-      allurls.forEach((value,index)=>{
-         sourceUrls.push(value.url)
-      })
-    
-      formData = {...formData ,urls: sourceUrls};
-      console.log("formData with urls" , formData );
-      
-      const response = await saveURLsToServer(formData , currentPage)
-      console.log("check status clicked" , response );
-      if (response.errorMessage){
-        setButtonState(checkStatusBtn, { 
-        text: "Failed!", 
-        color: "red", 
-        resetAfter: 2000 
-      });
-        showErrorMessage(response.errorMessage); 
-      }else{
-        console.log("else respose" , response );        
+    // Filter status and get urls only
+    const sourceUrls = []
+    allurls.forEach((value, index) => {
+      if (!value.checked) {
+        sourceUrls.push(value.url)
       }
+    })
+
+    formData = { ...formData, urls: sourceUrls };
+    console.log("formData with urls", formData);
+
+    const response = await saveURLsToServer(formData, currentPage)
+    console.log("check status clicked", response);
+
+    if (!response.success) {
+      console.error("❌ Upload failed:", response.message);
+      setButtonState(checkStatusBtn, { text: "Failed!", color: "red", resetAfter: 2500 });
+      showErrorMessage(response.message);
+      return;
+    }
+    // ✅ Refresh list after insertion
+    const updatedJobs = await getAllJobs(currentPage);
+    console.log("updatedJobs---------------------------------------", updatedJobs);
+    populateSimpleUrlList(updatedJobs, currentPage);
+
+    console.log("✅ Upload success:", response.data);
+    setButtonState(checkStatusBtn, { text: "Done!", color: "green", resetAfter: 2500 });
+    showSuccess("All URLs checked successfully!");
+
+    // if (response.errorMessage){
+    //   setButtonState(checkStatusBtn, { 
+    //   text: "Failed!", 
+    //   color: "red", 
+    //   resetAfter: 2000 
+    // });
+    //   showErrorMessage(response.errorMessage); 
+    // }else{
+    //   console.log("else respose" , response );        
+    // }
   }
 
   toggle.addEventListener("change", async () => {
@@ -336,13 +467,14 @@ async function setupToggle(data, activeUrl) {
       istoggled = true;
       const submitButton = document.getElementById('sendToMediaScan');
       if (submitButton) submitButton.textContent = 'Send to Mediascan';
+      submitButton.style.display = 'block';
       await refreshScreenshot();
     } else {
       istoggled = false;
       displayUi("youtube", activeUrl);
       const urls = await getAllJobs(currentPage);
       console.log("here are the youtube urls", urls);
-      populateSimpleUrlList(urls);
+      populateSimpleUrlList(urls, currentPage);
     }
   });
 }
@@ -360,61 +492,64 @@ async function checkLogin() {
 
   const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const activeUrl = activeTab?.url || '';
-  
+
   if (cached.isCacheValid) {
     console.log("✅ Using cached data");
     userId = cached.loginInfo.userId;
-    if (activeUrl.includes("youtube.com")) {
-      currentPage = "youtube";
-      displayUi(currentPage,activeUrl);
+    if (activeUrl.includes("youtube.com") || activeUrl.includes("instagram.com") || (activeUrl.includes("facebook.com"))) {
+      if (activeUrl.includes("youtube.com")) currentPage = "youtube";
+      if (activeUrl.includes("instagram.com")) currentPage = "instagram";
+      if (activeUrl.includes("facebook.com")) currentPage = "facebook";
+
+      displayUi(currentPage, activeUrl);
       const urls = await getAllJobs(currentPage);
       console.log("here are the youtube urls", urls);
-      populateSimpleUrlList(urls);
-      await setupToggle(urls, activeUrl);
+      populateSimpleUrlList(urls, currentPage);
+      await setupToggle(activeUrl);
       // document.getElementById('reportYoutube').style.display = 'inline-block';
-      
-    }else if(activeUrl.includes("facebook.com")){
-      currentPage = "facebook";
-      displayUi('facebook',activeUrl);
-      await refreshScreenshot();
     }
-    else{
-      displayUi('defaullt',activeUrl);
+    // else if (activeUrl.includes("facebook.com")) {
+    //   currentPage = "facebook";
+    //   displayUi('facebook', activeUrl);
+    //   await refreshScreenshot();
+    // }
+    else {
+      displayUi('defaullt', activeUrl);
     }
 
     // Initialize dropdowns
     initializeAllDropdowns();
-    
+
     //Setup event listeners
     setupEventListeners();
-    
+
     // Load cached dropdown data
     loadDropdownData(cached.dropdownData);
     return;
   }
 
-   // Show loading indicator immediately
-    showSuccess("Checking login status...", 0); // 0 = don't auto-hide
+  // Show loading indicator immediately
+  showSuccess("Checking login status...", 0); // 0 = don't auto-hide
 
-    try {
-      // Fetch fresh data with timeout
-      console.log("🔄 Fetching fresh data...");
-      const loginResult = await checkLoginStatus();
-      console.log("loginResult---------------", loginResult);
-  
+  try {
+    // Fetch fresh data with timeout
+    console.log("🔄 Fetching fresh data...");
+    const loginResult = await checkLoginStatus();
+    console.log("loginResult---------------", loginResult);
+
     if (loginResult.success) {
       showSuccess("You Logged in successfully!", 5000);
       document.getElementById('part2').style.display = 'block'
       document.getElementById('part1').style.display = 'block'
       console.log("✅ Login successful");
       userId = loginResult.userId;
-  
+
       // Fetch dropdown data
       const dropdownResult = await fetchDropdownData();
-        
+
       if (dropdownResult.success) {
         // const dropdownTime = dropdownResult.responseTime ? ` (${dropdownResult.responseTime.toFixed(0)}ms)` : '';
-        console.log('✅ Dropdown data loaded${dropdownResult.data}',dropdownResult.data);
+        console.log('✅ Dropdown data loaded${dropdownResult.data}', dropdownResult.data);
         // Cache the data
         await cacheLoginData(userId, dropdownResult.data);
         // Initialize dropdowns
@@ -422,7 +557,7 @@ async function checkLogin() {
 
         //Setup event listeners
         setupEventListeners();
-    
+
         // Load Fresh dropdown data
         loadDropdownData(dropdownResult.data);
       } else {
@@ -431,7 +566,7 @@ async function checkLogin() {
     } else {
       console.log("❌ Not logged in");
       userId = null;
-      
+
       hideLoadingMessage()
       showError("❌ Please login to Mediascan first!");
       // }
@@ -450,61 +585,101 @@ async function handlePasteInUrlBox(event) {
   const text = (event.clipboardData || window.clipboardData)?.getData("text")?.trim();
   if (!text) return;
 
-  // ✅ Regex: YouTube videos + shorts + youtu.be links
-  const youtubeRegex = /(?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/g;
+  const platform = currentPage?.toLowerCase() || "youtube";
 
-  // Extract all matches (global regex)
-  const matches = [...text.matchAll(youtubeRegex)];
-  if (!matches.length) {
-    showError("No valid YouTube URLs found in pasted text.", 2500);
+  // 🔍 Define platform regexes
+  const regexMap = {
+    youtube: /(?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/g,
+
+    instagram: /(?:https?:\/\/)?(?:www\.)?instagram\.com\/(?:[^\/]+\/)?(?:p|reel)\/([A-Za-z0-9_-]+)/g,
+
+    facebook: /https?:\/\/(?:www\.)?facebook\.com\/(?:[^\/?#]+\/)?(?:reel|videos)\/(\d+)\/?/g,
+
+    twitter: /(?:https?:\/\/)?(?:www\.)?(?:twitter|x)\.com\/[^\/?#]+\/status\/(\d+)/g
+  };
+
+  const regex = regexMap[platform];
+  if (!regex) {
+    showError(`Unsupported platform: ${platform}`, 2500);
     return;
   }
 
-  // ✅ Normalize and remove duplicates
-  const newUrls = [...new Set(matches.map(m => `https://www.youtube.com/watch?v=${m[1]}`))];
-  const platform = currentPage || "youtube";
+  // Extract all valid URLs for the current platform
+  const matches = [...text.matchAll(regex)];
+  if (!matches.length) {
+    showError(`No valid ${platform} URLs found in pasted text.`, 2500);
+    return;
+  }
+
+  // ✅ Normalize and deduplicate based on platform
+  let newUrls = [];
+  switch (platform) {
+    case "youtube":
+      newUrls = [...new Set(matches.map(m => `https://www.youtube.com/watch?v=${m[1]}`))];
+      break;
+
+    case "instagram":
+      newUrls = [...new Set(matches.map(m => {
+        const type = m[0].includes("/reel/") ? "reel" : "p";
+        return `https://www.instagram.com/${type}/${m[1]}/`;
+      }))];
+      break;
+
+    case "facebook":
+      newUrls = [...new Set(matches.map(m => {
+        const full = m[0]; // the entire matched URL
+        // Normalize: ensure trailing slash
+        return full.endsWith("/") ? full : full + "/";
+      }))];
+      break;
+
+    case "twitter":
+      newUrls = [...new Set(matches.map(m => `https://twitter.com/i/web/status/${m[1]}`))];
+      break;
+
+    default:
+      showError(`Unsupported platform: ${platform}`, 2500);
+      return;
+  }
+
   try {
-     // ✅ Get already stored jobs
     const existingJobs = await getAllJobs(platform);
     const existingUrlSet = new Set(existingJobs.map(job => job.url));
 
-    // ✅ Filter out URLs that already exist
+    // Filter out already stored URLs
     const uniqueNewUrls = newUrls.filter(url => !existingUrlSet.has(url));
 
     if (uniqueNewUrls.length === 0) {
-      showSuccess("All pasted URLs already exist.", 2500);
+      showSuccess(`All pasted ${platform} URLs already exist.`, 2500);
       return;
     }
 
-    // ✅ Save each new job in IndexedDB
+    // Save new URLs
     for (const url of uniqueNewUrls) {
       await addJob(url, platform);
     }
 
-    // ✅ Refresh list after insertion
+    // Refresh list
     const updatedJobs = await getAllJobs(platform);
     populateSimpleUrlList(updatedJobs, platform);
 
-    // ✅ Smooth scroll to bottom
+    // Smooth scroll
     elements.youtubeUrlList.scrollTo({
       top: elements.youtubeUrlList.scrollHeight,
       behavior: "smooth",
     });
 
-    showSuccess(
-      `✅ Added ${uniqueNewUrls.length} new URL(s).${
-        updatedJobs.length >= 1000 ? " Limit reached." : ""
-      }`,
-      3000
-    );
+    showSuccess(`✅ Added ${uniqueNewUrls.length} new ${platform} URL(s).`, 3000);
+
   } catch (error) {
-    console.error("❌ Error processing pasted URLs:", error);
-    showError("Failed to process pasted URLs.", 3000);
+    console.error(`❌ Error processing ${platform} URLs:`, error);
+    showError(`Failed to process ${platform} URLs.`, 3000);
   }
 
-  // ✅ Clear paste area
+  // Clear paste box
   event.target.innerText = "";
 }
+
 
 
 // ============ SCREENSHOT FUNCTIONALITY ============
@@ -544,7 +719,7 @@ async function captureScreenshotWithRetry(maxRetries = 5, delayMs = 1000) {
 async function getUrlsFromPage() {
   try {
     console.log("🔍 Getting URLs from page...");
-    
+
     if (elements.infringingUrlContainer) elements.infringingUrlContainer.style.display = "block";
     if (elements.sourceUrlContainer) elements.sourceUrlContainer.style.display = "block";
     if (elements.m3u8UrlContainer) elements.m3u8UrlContainer.style.display = "block";
@@ -558,7 +733,7 @@ async function getUrlsFromPage() {
     let sourceUrlValue = elements.currentSourceUrlInput.value;
     let m3u8UrlValue = elements.currentM3u8UrlInput.value;
 
-                
+
     // Show DDL domain extraction button
     document.getElementById("ddlDomainBtn").style.display = "inline-block";
 
@@ -566,102 +741,102 @@ async function getUrlsFromPage() {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     elements.currentInfringingUrlInput.value = tab.url;
     console.log("Tab URL:", tab.url);
-    
+
     // Check for saved edited URLs first
     const savedUrls = await loadEditedUrlsForCurrentTab();
     try {
       if (savedUrls) {
         const clearCurrentUrlBtn = document.getElementById('clearCurrentUrlBtn');
         if (clearCurrentUrlBtn) clearCurrentUrlBtn.style.display = "inline-block";
-        
+
         // Restore saved values
         if (elements.currentSourceUrlInput) {
           elements.currentSourceUrlInput.value = savedUrls.sourceUrl && savedUrls.sourceUrl.length > 0 ? savedUrls.sourceUrl : "No iframe URLs found";
           adjustTextareaRows(elements.currentSourceUrlInput, 1, 3);
         }
-        
+
         //showing m3u8 url
         if (elements.currentM3u8UrlInput) {
           elements.currentM3u8UrlInput.value = savedUrls.m3u8Url && savedUrls.m3u8Url.length > 0 ? savedUrls.m3u8Url : "No HLS URLs found";
         }
-        
+
         // showing website language
         if (elements.websiteLanguage) elements.websiteLanguage.value = savedUrls.language || "Unknown";
-      
+
         showSuccess("🔄 Restored your edited URLs!");
 
         // Capture screenshot
         await refreshScreenshot();
 
         return;
-      } 
-      
+      }
+
       // 3️⃣ Ask BACKGROUND SCRIPT for media info
-      const data  = await new Promise((resolve) => {
+      const data = await new Promise((resolve) => {
         chrome.runtime.sendMessage({ action: "getCurrentStream", tabUrl: tab.url, tabId: tab.id }, (response) => {
           resolve(response || {});
         });
       });
-    
+
       // Extract the actual media information from the response object
       console.log("📦 Received from background:", data);
-      
+
       const iframe = data.iframeSrc || null;
       const m3u8 = data.m3u8 || null;
       const ts = data.ts || null;
       const flv = data.flv || null;
       const language = data.language || "Unknown";
-      
+
       // showing website language
       if (elements.websiteLanguage) elements.websiteLanguage.value = language || "Unknown";
-      
-      if (m3u8 || ts ) {
+
+      if (m3u8 || ts) {
         console.log("✅ Using HLS/iframe-based streaming");
         // Update form fields
-        elements.currentSourceUrlInput.value = iframe ? iframe: "No iframe URLs found";
+        elements.currentSourceUrlInput.value = iframe ? iframe : "No iframe URLs found";
         adjustTextareaRows(elements.currentSourceUrlInput, 1, 3);
 
-        elements.currentM3u8UrlInput.value = m3u8 || ts  || "No HLS URLs found";
+        elements.currentM3u8UrlInput.value = m3u8 || ts || "No HLS URLs found";
         // elements.currentM3u8UrlInput.value = data.lastAny || "No HLS URLs found";
         adjustTextareaRows(elements.currentM3u8UrlInput, 1, 3);
 
-      }else if (flv) {
+      } else if (flv) {
         console.log("✅ Using FLV stream");
         elements.currentSourceUrlInput.value = flv;
         elements.currentM3u8UrlInput.value = "No HLS URLs found";
-      }else {
+      } else {
         console.log("❌ No media URLs found");
         elements.currentSourceUrlInput.value = "No iframe or stream URLs found";
         elements.currentM3u8UrlInput.value = "No HLS URLs found";
       }
-      
+
       // Sync DDL Index 1 with updated URLs
       syncDDLIndex1WithSourceUrls();
-      
-      
-      if (sourceUrlValue !== elements.currentSourceUrlInput.value 
-        ||  m3u8UrlValue !== elements.currentM3u8UrlInput.value) {
-          // Capture screenshot
-          await refreshScreenshot();
-        }
-    }catch (error) {  
-    console.error("❌ Failed to restore saved URLs:", error); 
+
+
+      if (sourceUrlValue !== elements.currentSourceUrlInput.value
+        || m3u8UrlValue !== elements.currentM3u8UrlInput.value) {
+        // Capture screenshot
+        await refreshScreenshot();
+      }
+    } catch (error) {
+      console.error("❌ Failed to restore saved URLs:", error);
     }
 
   } catch (error) {
     console.error("❌ Error getting URLs:", error);
     elements.currentSourceUrlInput.value = "No Source URLs found";
     // populateSourceUrls([]); // Show "No iframe URLs found" message
-    
+
     // const currentM3u8UrlInput = document.getElementById('currentM3u8UrlInput');
     if (elements.currentM3u8UrlInput) { elements.currentM3u8UrlInput.value = "Error fetching URLs"; }
-    
+
     // const websiteLanguage = document.getElementById('websiteLanguage');
     if (elements.websiteLanguage) elements.websiteLanguage.value = "Unknown";
-    
+
     // const infringingUrlContainer = document.getElementById('infringingUrlContainer');
     if (elements.infringingUrlContainer) elements.infringingUrlContainer.style.display = "block";
-    
+
     // const currentInfringingUrlInput = document.getElementById('currentInfringingUrlInput');
     if (elements.currentInfringingUrlInput) elements.currentInfringingUrlInput.value = "Unable to fetch";
 
@@ -691,20 +866,20 @@ function getSelectedSourceUrl() {
 function syncDDLIndex1WithSourceUrls() {
   const ddlInput1 = document.getElementById("ddlInput1");
   if (!ddlInput1) return;
-  
+
   const m3u8Value = elements.currentM3u8UrlInput.value.trim();
   const sourceValue = getSelectedSourceUrl();
-  
-  const isSourceValid = sourceValue && 
+
+  const isSourceValid = sourceValue &&
     sourceValue !== "No iframe URLs found" &&
     sourceValue !== "Loading..." &&
     sourceValue !== "Error fetching URLs";
-  
+
   const isM3u8Valid = m3u8Value &&
     m3u8Value !== "No HLS URLs found" &&
     m3u8Value !== "Loading..." &&
     m3u8Value !== "Error fetching URLs";
-  
+
   if (isSourceValid && isM3u8Valid) {
     ddlInput1.value = sourceValue;
     console.log("🔄 DDL Index 1 synced with selected source URL:", sourceValue);
@@ -735,15 +910,25 @@ export async function refreshScreenshot() {
       // Single URL inputs now
       const sourceUrlInput = document.getElementById("currentSourceUrlInput");
       const sourceUrlValue = sourceUrlInput ? sourceUrlInput.value : "";
+      const currentUrl = document.getElementById("currentInfringingUrlInput").value || "";
+
+      // Fetch IP from service worker
+      const ip = await new Promise((resolve) => {
+        chrome.runtime.sendMessage(
+          { type: "RESOLVE_IP", url: currentUrl },
+          (response) => resolve(response?.ip || "N/A")
+        );
+      });
 
       overlayText = [
-        `Current URL: ${document.getElementById("currentInfringingUrlInput").value || ""}`,
+        `Current URL: ${currentUrl}`,
+        `IP Address: ${ip}`,
         `Source URL: ${sourceUrlValue}`,
         `M3U8 URL: ${document.getElementById("currentM3u8UrlInput").value || ""}`,
         `Captured: ${timestamp}`
       ].filter(Boolean).join("\n");
 
-    } else if (currentPage === "youtube" || currentPage === "facebook") {
+    } else if (currentPage === "youtube" || currentPage === "facebook" || currentPage === "instagram") {
       overlayText = [
         `Source Url: ${document.getElementById("currentInfringingUrlInput").value || ""}`,
         `Captured: ${timestamp}`
@@ -779,7 +964,7 @@ export async function refreshScreenshot() {
  */
 async function submitForm(capturedScreenshotBase64) {
   const submitButton = document.getElementById('sendToMediaScan');
-  
+
   if (!submitButton) {
     console.error("Submit button not found");
     return;
@@ -787,13 +972,13 @@ async function submitForm(capturedScreenshotBase64) {
 
   try {
     // Set loading state
-    setButtonState(submitButton, { text: "Submitting...", color: "gray", loading: true  });
+    setButtonState(submitButton, { text: "Submitting...", color: "gray", loading: true });
     console.log("capturedScreenshotBase64---------------");
     // Get form data
     const formData = getFormData(currentPage);
-    
+
     // Validate form data
-    const validation = await validateFormData(formData , currentPage);
+    const validation = await validateFormData(formData, currentPage);
     console.log("validation---------------", validation);
     if (!validation.isValid) {
       // Handle missing fields
@@ -803,7 +988,7 @@ async function submitForm(capturedScreenshotBase64) {
         setButtonState(submitButton, { text: "Field Missing", color: "red", shake: true, resetAfter: 1500 });
         return;
       }
-      
+
       // Handle invalid fields
       if (validation.invalidFields.length > 0) {
         const firstInvalid = validation.invalidFields[0];
@@ -813,42 +998,42 @@ async function submitForm(capturedScreenshotBase64) {
       }
     }
     console.log("formData---------------", formData);
-    
+
     // Submit to backend
-    const result = await submitDiscoveryData(formData, capturedScreenshotBase64,currentPage);
-    
+    const result = await submitDiscoveryData(formData, capturedScreenshotBase64, currentPage);
+
     if (result.success) {
       showSuccess("Data saved successfully!");
-      setButtonState(submitButton, { 
-        text: "Success!", 
-        color: "green", 
-        resetAfter: 2000 
+      setButtonState(submitButton, {
+        text: "Success!",
+        color: "green",
+        resetAfter: 2000
       });
       setTimeout(() => {
         window.close();
       }, 2500);
     } else {
       showError(result.error || "Error saving data", result.errorMessages);
-      setButtonState(submitButton, { 
-        text: "Submission Failed", 
-        color: "red", 
-        resetAfter: 1500 
+      setButtonState(submitButton, {
+        text: "Submission Failed",
+        color: "red",
+        resetAfter: 1500
       });
     }
   } catch (error) {
     console.error("⚠️ Network error:", error);
     showError("Network error. Please try again.");
-    setButtonState(submitButton, { 
-      text: "Network Error", 
-      color: "red", 
-      resetAfter: 1500 
+    setButtonState(submitButton, {
+      text: "Network Error",
+      color: "red",
+      resetAfter: 1500
     });
   }
 }
-  
-  /**
- * Get form data from all inputs
- */
+
+/**
+* Get form data from all inputs
+*/
 function getFormData(platform = "default") {
 
   const formData = {
@@ -864,23 +1049,41 @@ function getFormData(platform = "default") {
     // screenshot: capturedScreenshotBase64 || '',
   };
   // If YouTube or Facebook → return only the base data
-  if (platform === "youtube" || platform === "facebook") {
-    if(istoggled){
-      return {...formData,
-          urls : [document.getElementById('currentInfringingUrlInput')?.value || ''],
-          singleSend: true
+  if (platform === "youtube" || platform === "instagram") {
+    if (istoggled) {
+      return {
+        ...formData,
+        urls: [document.getElementById('currentInfringingUrlInput')?.value || ''],
+        singleSend: true
       };
-    }else if(!istoggled){
-      return {...formData,
-          singleSend: false
+    } else if (!istoggled) {
+      return {
+        ...formData,
+        singleSend: false
       };
-    }           
+    }
+  }
+  if (platform === "facebook") {
+    if (istoggled) {
+      return {
+        ...formData,
+        qualityOfPrintId: getSelectedValue('qualityOfPrint'),
+        urls: [document.getElementById('currentInfringingUrlInput')?.value || ''],
+        singleSend: true
+      };
+    } else if (!istoggled) {
+      return {
+        ...formData,
+        qualityOfPrintId: getSelectedValue('qualityOfPrint'),
+        singleSend: false
+      };
+    }
   }
   // Otherwise (default or others) → add extra fields
   if (platform === "default") {
     return {
       ...formData, // spread base fields
-      tvChannelId: getSelectedValue('Tv_Channels'),
+      tvChannelId: getSelectedValue('tvChannels'),
       searchEngineId: searchengineId,
       infringingUrl: document.getElementById('currentInfringingUrlInput')?.value || '',
       sourceUrl: getSelectedSourceUrl(),
@@ -916,14 +1119,14 @@ function initializeDDLDomainExtraction() {
   function extractDomain(url) {
     try {
       url = url.trim();
-      
+
       if (!url.startsWith('http://') && !url.startsWith('https://')) {
         url = 'https://' + url;
       }
-      
+
       const urlObj = new URL(url);
       const domain = urlObj.protocol + '//' + urlObj.hostname;
-      
+
       console.log(`🌐 Extracted domain: ${domain}`);
       return domain;
     } catch (error) {
@@ -937,8 +1140,8 @@ function initializeDDLDomainExtraction() {
    */
   function updateDDLButtonVisibility() {
     const infringingUrl = infringingUrlInput.value.trim();
-    const hasValidUrl = infringingUrl && 
-      infringingUrl !== "Loading..." && 
+    const hasValidUrl = infringingUrl &&
+      infringingUrl !== "Loading..." &&
       infringingUrl !== "Unable to fetch" &&
       infringingUrl !== "Error fetching URLs";
 
@@ -954,14 +1157,14 @@ function initializeDDLDomainExtraction() {
    */
   function extractDomainToDDL() {
     const infringingUrl = infringingUrlInput.value.trim();
-    
+
     if (!infringingUrl) {
       showError("No infringing URL available to extract domain from");
       return;
     }
 
     const domain = extractDomain(infringingUrl);
-    
+
     if (domain) {
       ddlInput1.value = domain;
       console.log(`✅ Domain extracted: ${domain}`);
@@ -974,7 +1177,7 @@ function initializeDDLDomainExtraction() {
   // Event listeners
   ddlBtn.addEventListener("click", extractDomainToDDL);
   infringingUrlInput.addEventListener("input", updateDDLButtonVisibility);
-  
+
   // Monitor when URL is programmatically updated
   const observer = new MutationObserver(() => {
     updateDDLButtonVisibility();
@@ -986,7 +1189,7 @@ function initializeDDLDomainExtraction() {
 
   // Initial button visibility check
   updateDDLButtonVisibility();
-  
+
 }
 
 
@@ -1001,23 +1204,23 @@ async function initializePopup() {
   try {
     // Check login and load data and setup event listeners
     await checkLogin();
-  
+
     // Initialize default values
     await initializeDefaultValues();
 
     // Initialize keyword default (now handled in setupEventListeners)
     await setupKeywordDefault();
-  
+
     // Initialize DDL domain extraction
     initializeDDLDomainExtraction();
 
     // Setup word counters
     setupWordCounter('keywordInput', 50);
     setupWordCounter('noteInput', 50);
-    
+
     // // Load saved URLs for current tab
     // await loadSavedUrls();
-    
+
     console.log("✅ Popup initialized successfully");
   } catch (error) {
     console.error("❌ Popup initialization failed:", error);
@@ -1073,7 +1276,7 @@ function setupUrlListeners() {
         clearBtn.style.display = "none";
         showSuccess("Cleared current URL data successfully!");
         console.log("✅ Successfully cleared edited URLs data");
-      } catch(error) {
+      } catch (error) {
         console.error("❌ Failed to clear edited URLs data:", error);
         showError("Failed to clear edited URLs data. Please try again.");
       }
@@ -1102,63 +1305,63 @@ function setupFormListeners() {
   // Submit button
   const submitBtn = document.getElementById('sendToMediaScan');
   if (submitBtn && currentPage === "default") {
-    submitBtn.addEventListener('click', () =>submitForm(capturedScreenshotBase64));
+    submitBtn.addEventListener('click', () => submitForm(capturedScreenshotBase64));
   }
-  else if (submitBtn && currentPage === "youtube") {
-    console.log(" @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@ youtube submit button found");
-    submitBtn.addEventListener('click', async() =>{
+  else if (submitBtn && (currentPage === "youtube" || currentPage === "facebook" || currentPage === "instagram")) {
+    console.log("@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@ youtube submit button found");
+    submitBtn.addEventListener('click', async () => {
       if (istoggled) {
         console.log(" youtube toggled submit button clicked");
         submitForm(capturedScreenshotBase64);
-      }else{
+      } else {
         console.log("youtube untoggled submit button clicked");
         await submityoutubeForm(currentPage);
       }
     });
-  }   
+  }
 }
 
-async function submityoutubeForm(platform){
-  const submitButton = document.getElementById('sendToMediaScan');  
+async function submityoutubeForm(platform) {
+  const submitButton = document.getElementById('sendToMediaScan');
   if (!submitButton) {
     console.error("Submit button not found");
     return;
   }
   try {
-      // Wrap chrome.tabs.query in a Promise so we can await it
-      const tabs = await new Promise(resolve => {
-        chrome.tabs.query({ active: true, currentWindow: true }, resolve);
-      });
-      const currentTabId = tabs[0]?.id;
-      const formData = getFormData(platform);
-      console.log("formData---------------", formData);
-      const validation = await validateFormData(formData, currentPage); ;
-      console.log("validation---------------", validation);
-      if (!validation.isValid) {
-        // Handle missing fields
-        if (validation.missingFields.length > 0) {
-          const firstMissing = validation.missingFields[0];
-          showError(`Please fill the field: ${firstMissing}`);
-          setButtonState(submitButton, { text: "Field Missing", color: "red", shake: true, resetAfter: 1500 });
-          return;
-        }
-        
-        // Handle invalid fields
-        if (validation.invalidFields.length > 0) {
-          const firstInvalid = validation.invalidFields[0];
-          showError(firstInvalid.message);
-          setButtonState(submitButton, { text: firstInvalid.field === 'sourceUrl' ? "Invalid Source URL" : "Invalid URL Format", color: "red", shake: true, resetAfter: 1500 });
-          return;
-        }
+    // Wrap chrome.tabs.query in a Promise so we can await it
+    const tabs = await new Promise(resolve => {
+      chrome.tabs.query({ active: true, currentWindow: true }, resolve);
+    });
+    const currentTabId = tabs[0]?.id;
+    const formData = getFormData(platform);
+    console.log("formData---------------", formData);
+    const validation = await validateFormData(formData, platform);;
+    console.log("validation---------------", validation);
+    if (!validation.isValid) {
+      // Handle missing fields
+      if (validation.missingFields.length > 0) {
+        const firstMissing = validation.missingFields[0];
+        showError(`Please fill the field: ${firstMissing}`);
+        setButtonState(submitButton, { text: "Field Missing", color: "red", shake: true, resetAfter: 1500 });
+        return;
       }
-      chrome.runtime.sendMessage({ action: "openAndCapture", platform: platform,originalTabId: currentTabId });
-    
+
+      // Handle invalid fields
+      if (validation.invalidFields.length > 0) {
+        const firstInvalid = validation.invalidFields[0];
+        showError(firstInvalid.message);
+        setButtonState(submitButton, { text: firstInvalid.field === 'sourceUrl' ? "Invalid Source URL" : "Invalid URL Format", color: "red", shake: true, resetAfter: 1500 });
+        return;
+      }
+    }
+    chrome.runtime.sendMessage({ action: "openAndCapture", platform: platform, originalTabId: currentTabId });
+
   } catch (error) {
     console.error("⚠️ Network error:", error);
     showError("Network error. Please try again.");
   }
-}; 
-  
+};
+
 
 
 // ============ EDIT BUTTON FUNCTIONALITY for SOURCE URL AND M3U8 URL ============
@@ -1190,13 +1393,13 @@ function createEditButtonHandler(button, input, label) {
       button.textContent = "...";
       button.style.background = "#28a745";
       button.style.transform = "scale(1.05)";
-      
+
       // Focus the input
       input.focus();
       if (input === elements.currentSourceUrlInput || input === elements.currentM3u8UrlInput) {
         adjustTextareaRows(input, 1, 3);
       }
-      
+
       console.log(`✏️ ${label} entered edit mode`);
     } else {
       // Exit edit mode
@@ -1207,7 +1410,7 @@ function createEditButtonHandler(button, input, label) {
       button.textContent = "Edit";
       button.style.background = "#13356e";
       button.style.transform = "scale(1)";
-      
+
       console.log(`✅ ${label} updated:`, input.value);
 
       // If this is the M3U8 URL or Source URL, sync DDL Index 
@@ -1226,16 +1429,16 @@ function createEditButtonHandler(button, input, label) {
       // Simulate button click to exit edit mode
       button.click();
       // Auto-save edited source url and m3u8 url when user exits edit mode
-      if (input === elements.currentSourceUrlInput || 
-          input === elements.currentM3u8UrlInput) {
-          
+      if (input === elements.currentSourceUrlInput ||
+        input === elements.currentM3u8UrlInput) {
+
         // Get the current source URL value (from whichever input is visible)
         const currentSourceUrlValue = getSelectedSourceUrl() || "No source url found";
-          
+
         console.log("Blur event triggered------------", currentSourceUrlValue, getSelectedSourceUrl(),
-            elements.currentM3u8UrlInput.value,
-            elements.websiteLanguage.value);
-            saveEditedUrlsForCurrentTab(
+          elements.currentM3u8UrlInput.value,
+          elements.websiteLanguage.value);
+        saveEditedUrlsForCurrentTab(
           currentSourceUrlValue,
           elements.currentM3u8UrlInput.value,
           elements.websiteLanguage.value
@@ -1263,12 +1466,12 @@ function adjustTextareaRows(textarea, minRows = 1, maxRows = 3) {
 async function updateKeywordButtonVisibility() {
   const keywordBtn = document.getElementById('keywordDefaultBtn');
   const keywordInput = document.getElementById('keywordInput');
-  
+
   if (!keywordBtn || !keywordInput) {
     console.warn("Keyword default elements not found");
     return;
   }
-  
+
   const keywordDefault = await loadKeywordDefault();
 
   if (keywordDefault) {
@@ -1292,38 +1495,38 @@ async function updateKeywordButtonVisibility() {
 async function setupKeywordDefault() {
   const keywordBtn = document.getElementById('keywordDefaultBtn');
   const keywordInput = document.getElementById('keywordInput');
-  
+
   if (!keywordBtn || !keywordInput) {
     console.warn("Keyword default elements not found");
     return;
   }
-  
+
   async function saveKeywordDefaultValue() {
     const keywordValue = keywordInput.value.trim();
-    
+
     if (!keywordValue) {
       showError("Please enter a keyword before marking as default");
       return;
     }
-    
+
     await saveKeywordDefault(keywordValue);
     showSuccess("Keyword default saved successfully!", 2000);
     await updateKeywordButtonVisibility();
   }
-  
+
   async function loadKeywordDefaultValue() {
     const keywordDefault = await loadKeywordDefault();
-    
+
     if (keywordDefault) {
       keywordInput.value = keywordDefault;
       console.log("✅ Loaded keyword default:", keywordDefault);
-      
+
       // Trigger word count update
       const event = new Event('input');
       keywordInput.dispatchEvent(event);
     }
   }
-  
+
   async function deleteKeywordDefaultValue() {
     keywordInput.value = "";
     keywordInput.focus();
@@ -1331,18 +1534,18 @@ async function setupKeywordDefault() {
     showSuccess("Keyword default deleted successfully!", 2000);
     await updateKeywordButtonVisibility();
   }
-  
+
   // Button click handler
   keywordBtn.addEventListener("click", async () => {
     const keywordDefault = await loadKeywordDefault();
-    
+
     if (keywordDefault) {
       await deleteKeywordDefaultValue();
     } else {
       await saveKeywordDefaultValue();
     }
   });
-  
+
   // Load existing default
   await loadKeywordDefaultValue();
 

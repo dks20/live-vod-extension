@@ -9,8 +9,8 @@
  */
 
 import { DROPDOWN_TYPES, CSS_CLASSES, SUCCESS_MESSAGES } from '../config.js';
-import { displaySuccessMessage,displayLoadingErrorMessage,hideLoadingMessage } from '../utils/ui.js';
-import { saveDropdownDefaults, loadDropdownDefaults, deleteDropdownDefaults,checkIsNagraClient } from '../utils/storage.js';
+import { displaySuccessMessage, displayLoadingErrorMessage, hideLoadingMessage } from '../utils/ui.js';
+import { saveDropdownDefaults, loadDropdownDefaults, deleteDropdownDefaults, checkIsNagraClient } from '../utils/storage.js';
 import { fetchAssets } from '../../api.js';
 
 // Store dropdown container states (open/closed, selected values)
@@ -21,11 +21,12 @@ const dropdownStates = {};
 const selectedValues = {
   client: null,        // Selected client ID
   asset: null,         // Selected asset ID  
-  Tv_Channels: null,   // Selected TV channel ID
+  tvChannels: null,   // Selected TV channel ID
   country: null,       // Selected country ID
   language: null,      // Selected language ID
   infringement: null,  // Selected infringement type ID
-  clientShare: null    // Selected client share (yes/no)
+  clientShare: null,   // Selected client share (yes/no)
+  qualityOfPrint: null
 };
 
 
@@ -44,10 +45,11 @@ export function loadDropdownData(data) {
   populateDropdown(DROPDOWN_TYPES.COUNTRY, data.countries || [], 'id', 'name');
   populateDropdown(DROPDOWN_TYPES.INFRINGEMENT, data.infringementtypes || [], 'id', 'name');
   populateDropdown(DROPDOWN_TYPES.LANGUAGE, data.languages || [], 'id', 'name');
-  
+  populateDropdown(DROPDOWN_TYPES.PRINT_QUALITY, data.qualityofprints || [], 'id', 'name');
+
   // Client share is hardcoded as it's just Yes/No
   populateDropdown(DROPDOWN_TYPES.CLIENT_SHARE, [
-    { id: 'yes', name: 'Yes' }, 
+    { id: 'yes', name: 'Yes' },
     { id: 'no', name: 'No' }
   ], 'id', 'name');
 }
@@ -58,7 +60,7 @@ export function loadDropdownData(data) {
  */
 export function initializeAllDropdowns() {
   console.log("Initializing all dropdowns...");
-  
+
   // Find all dropdown containers and initialize each one
   document.querySelectorAll(".dropdown-container").forEach(container => {
     const type = container.dataset.dropdown; // Get dropdown type from HTML data attribute
@@ -77,7 +79,7 @@ function initializeDropdownContainer(container, type) {
   const itemsContainer = container.querySelector('.dropdown-items');
   const caret = container.querySelector('.dropdown-caret');
   const inputGroup = container.closest('.input-group');
-  
+
   // Store dropdown state
   dropdownStates[type] = {
     container, input, content, searchBox, itemsContainer, caret, inputGroup,
@@ -85,28 +87,28 @@ function initializeDropdownContainer(container, type) {
   };
 
   // console.log("dropdownStates---------------", dropdownStates);
-  
+
   // Setup event listeners
   input.addEventListener('click', () => toggleDropdownVisibility(type));
   input.addEventListener('focus', () => input.classList.add(CSS_CLASSES.LABEL_UP));
-  
+
   // Click outside to close
   document.addEventListener('click', (e) => {
     if (!container.contains(e.target)) {
       hideDropdownMenu(type);
     }
   });
-  
+
   // Search functionality
   searchBox.addEventListener('input', (e) => filterDropdownItems(type, e.target.value));
-  
+
   // Item selection
   itemsContainer.addEventListener('click', (e) => {
     if (e.target.classList.contains(CSS_CLASSES.DROPDOWN_ITEM)) {
       selectDropdownItem(type, e.target.dataset.value, e.target.textContent);
     }
   });
-  
+
   updateDropdownLabelState(type);
 }
 
@@ -116,7 +118,7 @@ function initializeDropdownContainer(container, type) {
 function toggleDropdownVisibility(type) {
   const state = dropdownStates[type];
   if (!state) return;
-  
+
   if (state.isOpen) {
     hideDropdownMenu(type);
   } else {
@@ -130,7 +132,7 @@ function toggleDropdownVisibility(type) {
 function showDropdownMenu(type) {
   const state = dropdownStates[type];
   if (!state) return;
-  
+
   state.isOpen = true;
   state.content.classList.add(CSS_CLASSES.SHOW);
   state.caret.classList.add(CSS_CLASSES.UP);
@@ -144,7 +146,7 @@ function showDropdownMenu(type) {
 function hideDropdownMenu(type) {
   const state = dropdownStates[type];
   if (!state) return;
-  
+
   state.isOpen = false;
   state.content.classList.remove(CSS_CLASSES.SHOW);
   state.caret.classList.remove(CSS_CLASSES.UP);
@@ -157,35 +159,35 @@ function hideDropdownMenu(type) {
 async function selectDropdownItem(type, id, label) {
   const state = dropdownStates[type];
   if (!state) return;
-  
+
   state.selectedId = id;
   state.selectedLabel = label;
-  
+
   // Update UI
   state.input.value = label;
   state.input.setAttribute('data-value', id);
-  
+
   // Clear search and reset visibility
   state.searchBox.value = '';
   showAllDropdownItems(type);
-  
+
   hideDropdownMenu(type);
   updateDropdownLabelState(type);
-  
+
   // Update global selected values
   selectedValues[type] = id;
-  
+
   console.log(`Selected ${type}: ${label} (ID: ${id})`);
-  
+
   // Handle special cases
   if (type === DROPDOWN_TYPES.CLIENT) {
     // const isNagraClient = await checkIsNagraClient(id);
     // console.log("🗂 Is Nagra Client:", isNagraClient);
     updateDDLIndex1Requirement(id);
-    handleClientSelection(id,false);
+    handleClientSelection(id, false);
 
   }
-  
+
   // Update button visibility when selections change
   if (window.updateDefaultButtons) {
     window.updateDefaultButtons();
@@ -196,11 +198,11 @@ async function selectDropdownItem(type, id, label) {
 async function updateDDLIndex1Requirement(clientId) {
   const ddlInput1 = document.getElementById('ddlInput1');
   const ddlLabel = document.querySelector('label[for="ddlInput1"]');
-  
+
   if (!ddlInput1 || !ddlLabel) return;
-  
+
   const isNagra = await checkIsNagraClient(clientId);
-  
+
   if (isNagra) {
     ddlInput1.required = true;
     // ddlInput1.style.borderColor = '#1a73e8'; // Blue border
@@ -223,13 +225,13 @@ function populateDropdown(type, items, valueField, labelField) {
     console.warn(`Dropdown ${type} not found`);
     return;
   }
-  
+
   // console.log(`Populating ${type} with ${items.length} items`);
-  
-  const html = items.map(item => 
+
+  const html = items.map(item =>
     `<div class="${CSS_CLASSES.DROPDOWN_ITEM}" data-value="${item[valueField]}">${item[labelField]}</div>`
   ).join('');
-  
+
   state.itemsContainer.innerHTML = html;
 }
 
@@ -239,19 +241,19 @@ function populateDropdown(type, items, valueField, labelField) {
 function clearDropdownSelection(type) {
   const state = dropdownStates[type];
   if (!state) return;
-  
+
   state.selectedId = null;
   state.selectedLabel = null;
-  
+
   // Reset UI
   state.input.value = '';
   state.input.removeAttribute('data-value');
   state.searchBox.value = '';
-  
+
   // Only clear items for asset dropdown
   if (type === DROPDOWN_TYPES.ASSET) {
     state.itemsContainer.innerHTML = '';
-    if(state.searchBox) {
+    if (state.searchBox) {
       state.searchBox.style.cursor = "text";
     }
   } else {
@@ -260,7 +262,7 @@ function clearDropdownSelection(type) {
       showAllDropdownItems(type);
     }
   }
-  
+
   updateDropdownLabelState(type);
   selectedValues[type] = null;
 }
@@ -271,8 +273,8 @@ function clearDropdownSelection(type) {
 function setDropdownSelection(type, id, label) {
   const state = dropdownStates[type];
   if (!state) return;
-  
-  state.selectedId = id; 
+
+  state.selectedId = id;
   state.selectedLabel = label;
   state.input.value = label;
   state.input.setAttribute('data-value', id);
@@ -285,10 +287,10 @@ function setDropdownSelection(type, id, label) {
 function filterDropdownItems(type, searchTerm) {
   const state = dropdownStates[type];
   if (!state) return;
-  
+
   const items = state.itemsContainer.querySelectorAll(`.${CSS_CLASSES.DROPDOWN_ITEM}`);
   const term = searchTerm.toLowerCase();
-  
+
   items.forEach(item => {
     const text = item.textContent.toLowerCase();
     item.style.display = text.includes(term) ? 'block' : 'none';
@@ -301,7 +303,7 @@ function filterDropdownItems(type, searchTerm) {
 function showAllDropdownItems(type) {
   const state = dropdownStates[type];
   if (!state) return;
-  
+
   const items = state.itemsContainer.querySelectorAll(`.${CSS_CLASSES.DROPDOWN_ITEM}`);
   items.forEach(item => {
     item.style.display = 'block';
@@ -314,9 +316,9 @@ function showAllDropdownItems(type) {
 function updateDropdownLabelState(type) {
   const state = dropdownStates[type];
   if (!state) return;
-  
+
   const hasValue = !!state.input.value?.trim();
-  
+
   state.input.classList.toggle(CSS_CLASSES.HAS_VALUE, hasValue);
   state.input.classList.toggle(CSS_CLASSES.EMPTY, !hasValue);
   state.input.classList.add(CSS_CLASSES.LABEL_UP);
@@ -326,50 +328,50 @@ function updateDropdownLabelState(type) {
 /**
  * Handle client selection (fetch assets)
  */
-async function handleClientSelection(clientId,isSelected=false) {
+async function handleClientSelection(clientId, isSelected = false) {
   console.log(`Client selected, getting assets...`);
 
   // Get the asset dropdown state to access its search box
   const assetState = dropdownStates[DROPDOWN_TYPES.ASSET];
 
   // Reset cursor style and placeholder when starting to fetch assets
-  if(assetState && assetState.searchBox) {
+  if (assetState && assetState.searchBox) {
     assetState.searchBox.style.cursor = "text";
     assetState.searchBox.placeholder = "Search assets...";
   }
-  
+
   // Clear asset selection only when client is changed
-  if(!isSelected){
+  if (!isSelected) {
     selectedValues.asset = null;
     clearDropdownSelection(DROPDOWN_TYPES.ASSET);
   }
-  else{
+  else {
     console.log("asset already selected, getting other assets...");
   }
-  
+
   // Fetch assets using existing API function
   try {
-    displaySuccessMessage("Connecting to mediacScan to fetch assets...",0); 
+    displaySuccessMessage("Connecting to mediacScan to fetch assets...", 0);
     // changing cursor style and placeholder when waiting for assets
     assetState.searchBox.placeholder = "Loading assets...";
     assetState.searchBox.style = "cursor:not-allowed";
     const result = await fetchAssets(clientId);
-    
+
     if (result.success && result.data) {
-        hideLoadingMessage()
-        if(result.data.length>0){
-          populateDropdown(DROPDOWN_TYPES.ASSET, result.data, 'id', 'name');
-          console.log(`Found ${result.data.length} assets`);
-          // Reset cursor style when assets are found
-          assetState.searchBox.style.cursor = "text";
-        }
-        else{
-          // changing cursor style and placeholder when no assets found 
-          assetState.searchBox.placeholder = "No assets found";
-          assetState.searchBox.style = "cursor:not-allowed";
-          console.log("No assets found for this client");
-        }
-    }else {
+      hideLoadingMessage()
+      if (result.data.length > 0) {
+        populateDropdown(DROPDOWN_TYPES.ASSET, result.data, 'id', 'name');
+        console.log(`Found ${result.data.length} assets`);
+        // Reset cursor style when assets are found
+        assetState.searchBox.style.cursor = "text";
+      }
+      else {
+        // changing cursor style and placeholder when no assets found 
+        assetState.searchBox.placeholder = "No assets found";
+        assetState.searchBox.style = "cursor:not-allowed";
+        console.log("No assets found for this client");
+      }
+    } else {
       // changing cursor style and placeholder when not able to fetch assets
       assetState.searchBox.placeholder = "Not able to fetch assets";
       assetState.searchBox.style = "cursor:not-allowed";
@@ -435,8 +437,8 @@ export async function initializeDefaultValues() {
     }
 
     console.log("📂 Loading saved defaults:", savedDefaults);
-    
-    try{
+
+    try {
       // Apply defaults to dropdowns
       Object.entries(savedDefaults.ids).forEach(([type, id]) => {
         const state = dropdownStates[type];
@@ -446,12 +448,12 @@ export async function initializeDefaultValues() {
           selectedValues[type] = id;
         }
       });
-       // Special handling for client selection - load assets if client is selected
-       if (selectedValues.client){
-        
+      // Special handling for client selection - load assets if client is selected
+      if (selectedValues.client) {
+
         // Check if client is Nagra and update DDL Index 1 requirement
-        await updateDDLIndex1Requirement(selectedValues.client); 
-        await handleClientSelection(selectedValues.client,true);  // Fetch assets for the client
+        await updateDDLIndex1Requirement(selectedValues.client);
+        await handleClientSelection(selectedValues.client, true);  // Fetch assets for the client
 
         // Fetch assets for the client if not already selected  
         if (!selectedValues.asset) {
@@ -463,7 +465,7 @@ export async function initializeDefaultValues() {
       console.error("⚠️ Error loading defaults:", error);
       await chrome.storage.local.remove(["dropdownDefaults"]); // Clean up corrupted data
     }
-    
+
 
     await updateDefaultButtonsVisibility();
   }
@@ -496,7 +498,7 @@ export async function initializeDefaultValues() {
 
     // Show mark button only if there are selections
     markButton.style.display = hasAnySelection ? "inline-block" : "none";
-    
+
     // Show delete button only if defaults exist
     deleteButton.style.display = savedDefaults ? "inline-block" : "none";
 

@@ -6,14 +6,14 @@
 
 // Required form fields for validation
 export const REQUIRED_FORM_FIELDS_FOR_SPORTS = [
-  'userId', 'clientId', 'assetId', 'tvChannelId', 'countryId', 
+  'userId', 'clientId', 'assetId', 'tvChannelId', 'countryId',
   'searchEngineId', 'languageId', 'infringementId', 'clientShare',
   'infringingUrl', 'sourceUrl', 'keyword'
 ];
 export const REQUIRED_FORM_FIELDS_FOR_YOUTUBE = [
-  'userId', 'clientId', 'assetId',  'countryId', 
-   'languageId', 'infringementId', 'clientShare',
-   'keyword'
+  'userId', 'clientId', 'assetId', 'countryId',
+  'languageId', 'infringementId', 'clientShare',
+  'keyword'
 ];
 
 // Invalid source URL values that should trigger validation errors
@@ -26,11 +26,12 @@ export const INVALID_SOURCE_URL_VALUES = [
 export const DROPDOWN_TYPES = {
   CLIENT: 'client',           // Client selection dropdown
   ASSET: 'asset',             // Asset selection dropdown
-  TV_CHANNELS: 'Tv_Channels', // TV channels dropdown
+  TV_CHANNELS: 'tvChannels', // TV channels dropdown
   COUNTRY: 'country',         // Country selection dropdown
   LANGUAGE: 'language',       // Language selection dropdown
   INFRINGEMENT: 'infringement', // Infringement type dropdown
-  CLIENT_SHARE: 'clientShare' // Client share (Yes/No) dropdown
+  CLIENT_SHARE: 'clientShare', // Client share (Yes/No) dropdown
+  PRINT_QUALITY: 'qualityOfPrint'
 };
 
 // // DOM element IDs used in dropdown functionality

@@ -9,6 +9,7 @@
  */
 
 import { convertBase64ToBlob } from './js/utils/storage.js';
+import { updateJob } from './js/utils/storage.js';
 
 // Backend server endpoint
 const API_ENDPOINT = '172.168.1.64';
@@ -27,7 +28,7 @@ const API_ENDPOINT = '172.168.1.64';
 export async function checkLoginStatus() {
   try {
     console.log("🔐 Checking login status...");
-    
+
     // Check authentication status with cookies
     const response = await fetch(`https://${API_ENDPOINT}/api/checkLoggedIn/status`, {
       method: "GET",
@@ -90,7 +91,7 @@ export async function fetchDropdownData() {
     };
   } catch (error) {
     console.error("❌ Failed to fetch dropdown data:", error);
-    
+
     // Return empty structure on error
     const emptyData = {
       clients: [],
@@ -125,7 +126,7 @@ export async function fetchAssets(clientId) {
     });
 
     const result = await response.json();
-    console.log("________________",result)
+    console.log("________________", result)
     const assets = result.assets || [];
 
     console.log(`📦 Found ${assets.length} assets`);
@@ -147,70 +148,98 @@ export async function fetchAssets(clientId) {
 /**
  * Submit discovery data with screenshot
  */
-export async function submitDiscoveryData(formData, screenshotBase64,currentPage) {
+export async function submitDiscoveryData(formData, screenshotBase64, currentPage) {
   try {
-    console.log("📤 Submitting discovery data...",formData,screenshotBase64);
+    console.log("📤 Submitting discovery data...", formData, screenshotBase64);
 
+    console.log("Original screenshot size:", screenshotBase64.length / 1024, "KB");
     // Convert base64 to blob and create file
-    const blob = convertBase64ToBlob(screenshotBase64);
+    const blob = await convertBase64ToBlob(screenshotBase64, "image/jpeg", 0.6);
+    console.log("Compressed blob size:", blob.size / 1024, "KB");
+
     const screenshotFile = new File([blob], "screenshot.png", { type: "image/png" });
 
     // Build FormData for submission
     const submitData = new FormData();
     submitData.append("screenshot", screenshotFile);
-    
+
     // Add all form data
     Object.entries(formData).forEach(([key, value]) => {
-      console.log("key :", key,"value :", value);
-    
+      console.log("key :", key, "value :", value);
+
       submitData.append(key, value);
     });
 
-    console.log("📤 Submitting discovery data...",submitData);
+    console.log("📤 Submitting discovery data...", submitData);
 
     var response = null;
 
-    if (currentPage == "youtube" || currentPage == "facebook"){
+    if (currentPage == "youtube" || currentPage == "facebook" || currentPage == "instagram") {
       response = await fetch(`https://${API_ENDPOINT}/api/saveURLs/${currentPage}`, {
-                 method: 'POST',
-                 body: submitData
+        method: 'POST',
+        body: submitData
       });
-    }else{ 
+
+      const result = await response.json();
+      console.log("📩 Backend Response:", result);
+      if (response.ok) {
+        console.log("result>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>", result.data);
+
+        if (result.data.successUrls && result.data.successUrls.length > 0) {
+          return {
+            success: true,
+          };
+        } else if (result.data.failedURLs && result.data.failedURLs.length > 0) {
+          console.log("result>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>");
+          console.log("result.data.failedURLs", [...result.data.failedURLs, `added: ${result.data.successUrls.length} URLs`]);
+          return {
+            success: false,
+            error: "URL already exists",
+            errorMessages: "URL already exists"
+          };
+        }
+      } else if (!response.ok) {
+        return {
+          success: false,
+          error: "Failed to submit data"
+        };
+      }
+    } else {
       response = await fetch(`https://${API_ENDPOINT}/api/discovery/save`, {
         method: "POST",
         body: submitData
       });
-    }
+      console.log("📩 Backend Response:", response);
 
-    console.log("📩 Backend Response:", response);
+      if (!response.ok) {
+        const errorBody = await response.json();
+        console.error("📩 Backend JSON Error Body:", errorBody);
 
-    if (!response.ok) {
-      const errorBody = await response.json(); 
-      console.error("📩 Backend JSON Error Body:", errorBody);
-      
-      // Handle URL submission errors
-      if (errorBody.urLsNotInserted && errorBody.urLsNotInserted.length > 0) {
-        console.log("errorBody.urLsNotInserted", [...errorBody.urLsNotInserted , `added: ${errorBody.urlsAdded} URLs`]);
+        // Handle URL submission errors
+        if (errorBody.urLsNotInserted && errorBody.urLsNotInserted.length > 0) {
+          console.log("errorBody.urLsNotInserted", [...errorBody.urLsNotInserted, `added: ${errorBody.urlsAdded} URLs`]);
+          return {
+            success: false,
+            error: "URL submission failed",
+            errorMessages: [...errorBody.urLsNotInserted, `added: ${errorBody.urlsAdded} URLs`]
+          };
+        }
+
         return {
           success: false,
-          error: "URL submission failed",
-          errorMessages: [...errorBody.urLsNotInserted , `added: ${errorBody.urlsAdded} URLs`]
+          error: "Failed to submit data"
         };
       }
-      
+
+      const result = await response.json();
+      console.log("📩 Backend Response:", result);
+
       return {
-        success: false,
-        error: "Failed to submit data"
+        success: true,
+        data: result
       };
     }
 
-    const result = await response.json();
-    console.log("📩 Backend Response:", result);
-
-    return {
-      success: true,
-      data: result
-    };
   } catch (error) {
     console.error("❌ Submission failed:", error);
     return {
@@ -220,27 +249,141 @@ export async function submitDiscoveryData(formData, screenshotBase64,currentPage
   }
 }
 
-export const saveURLsToServer = async (formData , platform) => {
-        console.log("Uploading file to server...................." , formData );
-        try {
-            // const response = await fetch(`https://${API_ENDPOINT}/api/saveURLs/${platform}`, {
-            const response = await fetch("https://webhook.site/d31711bc-879a-4056-9e3c-e6142115f170",{
-                method: 'POST',
-                body: formData
-            });
-            console.log("Response from saveURLs API:", response);
-            const res = await response.json();
-            console.log("Response from saveURLs API:", res);
-            return res
-            // console.log(res);
-            // const savedUrls = Array.from(res.data.successUrls);
-            // const failedUrls = Array.from(res.data.failedUrls);
-            // let columns = Array.from(res.data.columns);
-        } catch (error) {
-            console.error('Error uploading file:', error);
-            return {errorMessage: error}
-        }  
+export const saveURLsToServer = async (formData, platform) => {
+  console.log("formData in api.js", formData, formData.urls);
+
+  // Build FormData for submission
+  const submitData = new FormData();
+
+  Object.entries(formData).forEach(([key, value]) => {
+    if (key === "urls" && Array.isArray(value)) {
+      // ✅ Append each URL separately as urls[]
+      value.forEach((url) => {
+        submitData.append("urls", url);
+      });
+    } else {
+      // ✅ Append normal fields (string, boolean, etc.)
+      submitData.append(key, value);
+    }
+  });
+
+  // Debug: see what is being appended
+  for (const [key, val] of submitData.entries()) {
+    console.log("FD:", key, val);
+  }
+
+  console.log("Uploading file to server....................", submitData.urls);
+  try {
+    const response = await fetch(`https://${API_ENDPOINT}/api/saveURLs/${platform}`, {
+      // const response = await fetch("https://webhook.site/d31711bc-879a-4056-9e3c-e6142115f170",{
+      method: 'POST',
+      body: submitData
+    });
+
+    if (!response.ok) {
+      // Server returned a non-200 response
+      const text = await response.text();
+      throw new Error(`Server error: ${response.status} - ${text}`);
+    }
+
+    const res = await response.json();
+    console.log("Response from saveURLs API:", res);
+
+    const { failedURLs = [], successUrls = [] } = res.data;
+
+    //🔹 Update successful URLs
+    for (const item of successUrls) {
+      const rawUrl = platform === "youtube" ? item.sourceURL : item.videoURL;
+
+      const sourceURL =
+        platform === "youtube"
+          ? (rawUrl.endsWith("/") ? rawUrl.slice(0, -1) : rawUrl)
+          : rawUrl;
+      console.log("sourceURL", sourceURL);
+      const id = item.id || null;
+
+      if (!sourceURL) {
+        console.warn("⚠️ Missing source URL in success item:", item);
+        continue;
+      }
+
+      await updateJob(sourceURL, platform, {
+        // status: "pending",
+        checked: true,
+        urlId: id,
+        error: null,
+      });
+    }
+
+    // 🔹 Update failed URLs
+    for (const item of failedURLs) {
+      const rawFailedUrl = item["Source URL"] || item.sourceURL || "";
+
+      const sourceURL =
+        platform === "youtube"
+          ? (rawFailedUrl.endsWith("/") ? rawFailedUrl.slice(0, -1) : rawFailedUrl)
+          : rawFailedUrl;
+      console.log("sourceURL", sourceURL, platform);
+      const reason = item.Reason || "Unknown error";
+
+      if (!sourceURL) {
+        console.warn("⚠️ Missing Source URL in failed item:", item);
+        continue;
+      }
+
+      await updateJob(sourceURL, platform, {
+        status: "failed",
+        checked: true,
+        // urlId: item.id || null,
+        error: reason,
+      });
+    }
+    console.log("✅ All jobs updated successfully in IndexedDB");
+
+    // ✅ Return clear structured result
+    return {
+      success: true,
+      message: "All URLs processed successfully",
+      data: { successUrls, failedURLs },
+    };
+  } catch (error) {
+    console.error('Error uploading file:', error);
+    // ❌ Return structured error for popup to handle
+    return {
+      success: false,
+      message: error.message || "Unexpected error",
+      error,
+    };
+  }
 }
+
+
+// export const saveURLsToServer = async (formData, platform) => {
+//   console.log("formData in api.js", formData, formData.urls);
+
+//   // ✅ Build a plain object where `urls` stays an array
+//   const submitData = {
+//     ...formData,
+//     urls: Array.isArray(formData.urls) ? formData.urls : [formData.urls],
+//   };
+
+//   console.log("Uploading file to server....................", submitData);
+
+//   try {
+//     const response = await fetch(`https://${API_ENDPOINT}/api/saveURLs/${platform}`, {
+//       method: "POST",
+//       headers: { "Content-Type": "application/json" },
+//       body: JSON.stringify(submitData), // ✅ this keeps urls as array
+//     });
+
+//     const res = await response.json().catch(() => ({}));
+//     console.log("Response from saveURLs API:", res);
+//     return res;
+//   } catch (error) {
+//     console.error("Error uploading file:", error);
+//     return { errorMessage: error };
+//   }
+// };
 
 
 // // Export API functions as ES6 module

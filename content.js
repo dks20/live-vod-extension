@@ -76,7 +76,6 @@ async function addCaptureButtons() {
     const link = card.querySelector("a[href^='/watch'], a[href^='/shorts']");
     if (!link) return;
 
-
     const btn = document.createElement("button");
     btn.textContent = "Capture";
     btn.className = "yt-capture-btn";

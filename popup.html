@@ -21,7 +21,7 @@
           Discovery & Screenshot Capture Tool
         </div>
       </div>
-      
+
     </div>
 
     <!-- Error & Loading Messages -->
@@ -45,7 +45,7 @@
       <!-- Infringing URL -->
       <div id="infringingUrlContainer" style="display: none; margin-top: 10px; position: relative;">
         <button id="clearCurrentUrlBtn">Clear Url</button>
-        
+
         <label for="currentInfringingUrlInput" style="font-weight:bold; display:block; margin-bottom:4px;">Linking
           URL<span style="color: red; margin-left: 2px;">*</span></label>
         <div style="display: flex; align-items: center;">
@@ -69,7 +69,8 @@
 
       <!-- M3U8 URL -->
       <div id="m3u8UrlContainer" style="display: none; margin-top: 10px; margin-bottom: 8px;">
-        <label for="currentM3u8UrlInput" style="font-weight:bold; display:block; margin-bottom:4px;">CDN / M3u8 URL</label>
+        <label for="currentM3u8UrlInput" style="font-weight:bold; display:block; margin-bottom:4px;">CDN / M3u8
+          URL</label>
         <div style="display: flex; align-items: center;">
           <textarea id="currentM3u8UrlInput" rows="1" wrap="off" readonly
             style="flex: 1; padding: 6px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; background: #f9f9f9; resize: vertical; white-space: nowrap; overflow-x: auto;">Loading...</textarea>
@@ -127,7 +128,7 @@
 
         <!-- TV Channel -->
         <div class="input-group">
-          <div class="dropdown-container" data-dropdown="Tv_Channels">
+          <div class="dropdown-container" data-dropdown="tvChannels">
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
             <label class="user-label">TV Channel Name<span style="color: red; margin-left: 2px;">*</span></label>
             <div class="dropdown-caret"></div>
@@ -155,13 +156,11 @@
 
         <!-- Search Engine (Fixed) -->
         <div class="input-group" style="background: #f0f8f0; border-color: #28a745; cursor:not-allowed;">
-          <input required type="text" class="input" 
-                value="Website" 
-                readonly 
-                style="background-color: #DEDFE4; color: #000000; cursor:not-allowed;   font-size: 1rem;"
-                data-selected-id="1"
-                >
-          <label class="user-label" style=" color: #28a745; font-size: 0.77rem;">Search Engine<span style="color: red; margin-left: 2px;">*</span></label>
+          <input required type="text" class="input" value="Website" readonly
+            style="background-color: #DEDFE4; color: #000000; cursor:not-allowed;   font-size: 1rem;"
+            data-selected-id="1">
+          <label class="user-label" style=" color: #28a745; font-size: 0.77rem;">Search Engine<span
+              style="color: red; margin-left: 2px;">*</span></label>
         </div>
 
         <!-- Infringement Type -->
@@ -193,6 +192,21 @@
           </div>
         </div>
 
+        <!-- Quality of Print -->
+        <div class="input-group" style="display: none;">
+          <div class="dropdown-container" data-dropdown="qualityOfPrint">
+            <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
+            <label class="user-label">Select Print Qualty<span style="color: red; margin-left: 2px;">*</span></label>
+            <div class="dropdown-caret"></div>
+            <div class="dropdown-content">
+              <div class="search-container"><input type="text" class="search-box"
+                  placeholder="Search quality of print...">
+              </div>
+              <div class="dropdown-items"></div>
+            </div>
+          </div>
+        </div>
+
         <!-- Client Share -->
         <div class="input-group">
           <div class="dropdown-container" data-dropdown="clientShare">
@@ -208,16 +222,17 @@
       </div>
 
       <!-- Text Fields -->
-      
+
       <div class="input-group text-field" style="margin-top: 12px;">
-        <input id="websiteLanguage" class="input text-input"  />
+        <input id="websiteLanguage" class="input text-input" />
         <label class="user-label">Website Language</label>
       </div>
 
       <div class="input-group text-field" style="margin-top: 12px; position: relative;">
         <textarea id="keywordInput" class="input text-input" rows="1"></textarea>
-        <label class="user-label">Keyword <span style="color: red; margin-right: 4px;">*</span><span class="word-limit">(0 / 50 words)</span></label>
-        <button id="keywordDefaultBtn" 
+        <label class="user-label">Keyword <span style="color: red; margin-right: 4px;">*</span><span
+            class="word-limit">(0 / 50 words)</span></label>
+        <button id="keywordDefaultBtn"
           style="position: absolute; top: 6px; right: 7px; background: #17672a; color: white; padding: 2px 6px; border: none; border-radius: 3px; cursor: pointer; font-size: 0.7rem; font-weight: 600; display: none;">
           ✅ Mark Default
         </button>
@@ -229,9 +244,9 @@
       </div>
 
       <div class="input-group text-field" style="margin-top: 12px; position: relative;">
-        <input id="ddlInput1" class="input text-input"  />
+        <input id="ddlInput1" class="input text-input" />
         <label for="ddlInput1" class="user-label">DDL Index 1</label>
-        <button id="ddlDomainBtn" 
+        <button id="ddlDomainBtn"
           style="position: absolute; top: 6px; right: 7px; background: #1a73e8; color: white; padding: 2px 6px; border: none; border-radius: 3px; cursor: pointer; font-size: 0.7rem; font-weight: 600; display: none;">
           🌐 Extract Domain
         </button>
@@ -249,18 +264,18 @@
 
       <!-- YouTube Container -->
       <div id="youtube-section" style="margin-top: 10px; width: 100%; display: none;">
-        
+
         <!-- Toggle Row -->
-          <div class="toggle-row">
-            <button id="checkStatusBtn">Check Status</button>
-            <div style="display: flex; align-items: center; gap: 6px;">
-              <label id="toggle-label">Report all</label>
-              <label class="switch">
-                <input type="checkbox" id="reportToggle">
-                <span class="slider"></span>
-              </label>
-            </div>
-          </div>  
+        <div class="toggle-row">
+          <button id="checkStatusBtn">Check Status</button>
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <label id="toggle-label">Report all</label>
+            <label class="switch">
+              <input type="checkbox" id="reportToggle">
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
 
         <!-- YouTube URL List -->
         <div class="url-box" id="youtube-url-list" contenteditable="true">
@@ -271,11 +286,11 @@
       <!-- <h3 style="margin-top:20px;">Current Tab Screenshot</h3>
       <img id="screenshotPreview" style="max-width:100%; display:none;" /> -->
       <div id="screenshotSection">
-         <h3>Current Tab Screenshot</h3>
-         <img id="screenshotPreview" style="margin-top: 5px; max-width:100%; display:none;" />
+        <h3>Current Tab Screenshot</h3>
+        <img id="screenshotPreview" style="margin-top: 5px; max-width:100%; display:none;" />
       </div>
 
-      
+
       <!-- Save Button -->
       <div style="margin-top: 20px; border-top: 1px solid #e9ecef; padding-top: 12px;">
         <button class="btn btn-primary" id="sendToMediaScan" style="width: 100%;">Send To Mediascan</button>
@@ -290,4 +305,3 @@
 </body>
 
 </html>
-

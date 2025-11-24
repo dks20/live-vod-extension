@@ -23,11 +23,11 @@ export async function getCachedLoginData() {
   try {
     // Retrieve cached data from Chrome local storage
     const cached = await chrome.storage.local.get(["loginInfo", "dropdownData"]);
-    
+
     // Check if login info is still valid (within 24 hours)
     const isLoginValid = cached.loginInfo &&
       (Date.now() - cached.loginInfo.timestamp) < 24 * 60 * 60 * 1000;
-    
+
     // Check if dropdown data exists and has actual content
     const hasValidDropdowns = cached.dropdownData &&
       Object.values(cached.dropdownData).some(arr => Array.isArray(arr) && arr.length > 0);
@@ -78,7 +78,7 @@ export async function saveEditedUrlsForCurrentTab(sourceUrl, m3u8Url, language) 
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     const tabId = tab.id;
     const currentUrl = tab.url;
-    
+
     const editedUrlsData = {
       tabId: tabId,
       tabUrl: currentUrl,
@@ -87,7 +87,7 @@ export async function saveEditedUrlsForCurrentTab(sourceUrl, m3u8Url, language) 
       language: language,
       timestamp: Date.now()
     };
-    
+
     await chrome.storage.local.set({ editedUrlsData: editedUrlsData });
     console.log(`💾 Saved edited URLs for tab ${tabId}`);
   } catch (error) {
@@ -103,16 +103,16 @@ export async function loadEditedUrlsForCurrentTab() {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     const tabId = tab.id;
     const currentUrl = tab.url;
-    
+
     const result = await chrome.storage.local.get(['editedUrlsData']);
     let savedData = result.editedUrlsData;
-    
+
     console.log(`🔄 Checking edited URLs for tab ${tabId}`);
-    
+
     // Check if saved data matches current tab and URL
-    if (savedData && 
-        savedData.tabId === tabId && 
-        savedData.tabUrl === currentUrl) {
+    if (savedData &&
+      savedData.tabId === tabId &&
+      savedData.tabUrl === currentUrl) {
       console.log(`✅ Restoring edited URLs for tab ${tabId}`);
       return {
         sourceUrl: savedData.sourceUrl,
@@ -120,13 +120,13 @@ export async function loadEditedUrlsForCurrentTab() {
         language: savedData.language
       };
     }
-    
+
     // Clear old data if tab/URL doesn't match
     if (savedData && (savedData.tabId !== tabId || savedData.tabUrl !== currentUrl)) {
       await chrome.storage.local.remove("editedUrlsData");
       console.log(`🗑️ Cleared old data - tab/URL changed`);
     }
-    
+
     return null; // No matching data
   } catch (error) {
     console.error("❌ Failed to load edited URLs:", error);
@@ -223,28 +223,48 @@ export async function deleteKeywordDefault() {
 /**
  * Convert base64 string to Blob for file uploads
  */
-export function convertBase64ToBlob(base64, mimeType = "image/png") {
+/**
+ * Convert base64 string to a compressed JPEG Blob for uploads
+ */
+export async function convertBase64ToBlob(base64, mimeType = "image/jpeg", quality = 0.6) {
   try {
-    // Remove data URL prefix if present
+    // 🧩 Step 1: Remove data URL prefix if present
     const base64Data = base64.includes(',') ? base64.split(',')[1] : base64;
     const byteCharacters = atob(base64Data);
     const byteArrays = [];
 
-    // Process in chunks of 512 bytes
+    // 🧱 Step 2: Convert base64 to binary data
     for (let offset = 0; offset < byteCharacters.length; offset += 512) {
       const slice = byteCharacters.slice(offset, offset + 512);
       const byteNumbers = new Array(slice.length);
-      
       for (let i = 0; i < slice.length; i++) {
         byteNumbers[i] = slice.charCodeAt(i);
       }
-      
       byteArrays.push(new Uint8Array(byteNumbers));
     }
 
-    return new Blob(byteArrays, { type: mimeType });
+    // 🧱 Step 3: Create a temporary PNG Blob
+    const originalBlob = new Blob(byteArrays, { type: "image/png" });
+
+    // 🧩 Step 4: Compress using OffscreenCanvas (JPEG)
+    const bitmap = await createImageBitmap(originalBlob);
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(bitmap, 0, 0);
+
+    // 🧩 Step 5: Export as compressed JPEG Blob
+    const compressedBlob = await canvas.convertToBlob({
+      type: mimeType,
+      quality, // 0.3–0.8 range recommended
+    });
+
+    console.log(
+      `🖼️ Compressed screenshot from ${(originalBlob.size / 1024).toFixed(1)}KB → ${(compressedBlob.size / 1024).toFixed(1)}KB`
+    );
+
+    return compressedBlob;
   } catch (error) {
-    console.error("❌ Failed to convert base64 to blob:", error);
+    console.error("❌ Failed to convert or compress base64:", error);
     throw new Error("Invalid base64 string provided");
   }
 }
@@ -268,8 +288,8 @@ export async function checkIsNagraClient(clientId) {
 // ===================================IndexedDb Config================================
 
 const DB_NAME = "AllUrlsAutomationDB";
-const DB_VERSION = 4; // bump version when changing structure
-const PLATFORMS = ["youtube", "instagram", "twitter"];
+const DB_VERSION = 5; // bump version when changing structure
+const PLATFORMS = ["youtube", "instagram", "twitter", "facebook"];
 
 // Store name helper
 export function getStoreName(platform) {
@@ -298,6 +318,7 @@ export function openDB() {
           const store = db.createObjectStore(storeName, { keyPath: "url" });
           store.createIndex("status", "status");
           store.createIndex("checked", "checked");
+          store.createIndex("urlId", "urlId");
         }
       }
     };
@@ -317,7 +338,6 @@ export function openDB() {
 }
 
 
-
 // Add a new URL record
 // --- Add a job ---
 export async function addJob(url, platform = "youtube") {
@@ -328,6 +348,7 @@ export async function addJob(url, platform = "youtube") {
   const job = {
     url,
     platform,
+    urlId: null,
     status: "pending",
     checked: false,
     retryCount: 0,
@@ -391,49 +412,49 @@ export async function updateJob(url, platform, updates) {
   getReq.onerror = (e) => console.error("❌ Update failed:", e.target.error);
 }
 
-// ---------- STORE SCREENSHOT BLOB ----------
-export async function storeScreenshotBlob(url, platform, blob) {
-  const db = await openDB();
-  const storeName = getStoreName(platform);
-  const tx = db.transaction(storeName, "readwrite");
-  const store = tx.objectStore(storeName);
+// // ---------- STORE SCREENSHOT BLOB ----------
+// export async function storeScreenshotBlob(url, platform, blob) {
+//   const db = await openDB();
+//   const storeName = getStoreName(platform);
+//   const tx = db.transaction(storeName, "readwrite");
+//   const store = tx.objectStore(storeName);
 
-  return new Promise((resolve, reject) => {
-    const getReq = store.get(url);
-    getReq.onsuccess = () => {
-      const job = getReq.result;
-      if (!job) return reject(`Job not found for ${url}`);
-      job.screenshotBlob = blob;
-      job.status = "captured";
-      job.lastUpdated = Date.now();
-      const putReq = store.put(job);
-      putReq.onsuccess = () => {
-        console.log(`🖼️ Screenshot stored for ${url}`);
-        resolve(true);
-      };
-      putReq.onerror = (e) => reject(e.target.error);
-    };
-    getReq.onerror = (e) => reject(e.target.error);
-  });
-}
+//   return new Promise((resolve, reject) => {
+//     const getReq = store.get(url);
+//     getReq.onsuccess = () => {
+//       const job = getReq.result;
+//       if (!job) return reject(`Job not found for ${url}`);
+//       job.screenshotBlob = blob;
+//       job.status = "captured";
+//       job.lastUpdated = Date.now();
+//       const putReq = store.put(job);
+//       putReq.onsuccess = () => {
+//         console.log(`🖼️ Screenshot stored for ${url}`);
+//         resolve(true);
+//       };
+//       putReq.onerror = (e) => reject(e.target.error);
+//     };
+//     getReq.onerror = (e) => reject(e.target.error);
+//   });
+// }
 
-// ---------- GET SCREENSHOT BLOB ----------
-export async function getScreenshotBlob(url, platform) {
-  const db = await openDB();
-  const storeName = getStoreName(platform);
-  const tx = db.transaction(storeName, "readonly");
-  const store = tx.objectStore(storeName);
+// // ---------- GET SCREENSHOT BLOB ----------
+// export async function getScreenshotBlob(url, platform) {
+//   const db = await openDB();
+//   const storeName = getStoreName(platform);
+//   const tx = db.transaction(storeName, "readonly");
+//   const store = tx.objectStore(storeName);
 
-  return new Promise((resolve, reject) => {
-    const req = store.get(url);
-    req.onsuccess = () => {
-      const job = req.result;
-      if (!job || !job.screenshotBlob) return resolve(null);
-      resolve(job.screenshotBlob);
-    };
-    req.onerror = (e) => reject(e.target.error);
-  });
-}
+//   return new Promise((resolve, reject) => {
+//     const req = store.get(url);
+//     req.onsuccess = () => {
+//       const job = req.result;
+//       if (!job || !job.screenshotBlob) return resolve(null);
+//       resolve(job.screenshotBlob);
+//     };
+//     req.onerror = (e) => reject(e.target.error);
+//   });
+// }
 
 
 // ---------- DELETE JOB ----------
