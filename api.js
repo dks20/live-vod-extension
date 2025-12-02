@@ -293,12 +293,12 @@ export const saveURLsToServer = async (formData, platform) => {
 
     //🔹 Update successful URLs
     for (const item of successUrls) {
-      const rawUrl = platform === "youtube" ? item.sourceURL : item.videoURL;
+      let rawUrl = "";
+      if (platform === "youtube") rawUrl = item.sourceURL;
+      if (platform === "instagram") rawUrl = item.videoURL;
+      if (platform === "facebook") rawUrl = item.videoUrl;
 
-      const sourceURL =
-        platform === "youtube"
-          ? (rawUrl.endsWith("/") ? rawUrl.slice(0, -1) : rawUrl)
-          : rawUrl;
+      const sourceURL = rawUrl;
       console.log("sourceURL", sourceURL);
       const id = item.id || null;
 
@@ -317,21 +317,21 @@ export const saveURLsToServer = async (formData, platform) => {
 
     // 🔹 Update failed URLs
     for (const item of failedURLs) {
-      const rawFailedUrl = item["Source URL"] || item.sourceURL || "";
+      const failedSourceUrl = item["Source URL"] || item.sourceURL || "";
 
-      const sourceURL =
-        platform === "youtube"
-          ? (rawFailedUrl.endsWith("/") ? rawFailedUrl.slice(0, -1) : rawFailedUrl)
-          : rawFailedUrl;
-      console.log("sourceURL", sourceURL, platform);
+      // const sourceURL =
+      //   platform === "youtube"
+      //     ? (rawFailedUrl.endsWith("/") ? rawFailedUrl.slice(0, -1) : rawFailedUrl)
+      //     : rawFailedUrl;
+      console.log("failedSourceUrl", failedSourceUrl, platform);
       const reason = item.Reason || "Unknown error";
 
-      if (!sourceURL) {
+      if (!failedSourceUrl) {
         console.warn("⚠️ Missing Source URL in failed item:", item);
         continue;
       }
 
-      await updateJob(sourceURL, platform, {
+      await updateJob(failedSourceUrl, platform, {
         status: "failed",
         checked: true,
         // urlId: item.id || null,

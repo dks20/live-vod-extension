@@ -27,11 +27,13 @@ export const DROPDOWN_TYPES = {
   CLIENT: 'client',           // Client selection dropdown
   ASSET: 'asset',             // Asset selection dropdown
   TV_CHANNELS: 'tvChannels', // TV channels dropdown
+  SEARCH_ENGINE: 'searchEngine',
   COUNTRY: 'country',         // Country selection dropdown
   LANGUAGE: 'language',       // Language selection dropdown
   INFRINGEMENT: 'infringement', // Infringement type dropdown
   CLIENT_SHARE: 'clientShare', // Client share (Yes/No) dropdown
-  PRINT_QUALITY: 'qualityOfPrint'
+  PRINT_QUALITY: 'qualityOfPrint',
+  SUBTITLE_LANGUAGE: 'subtitleLanguage'
 };
 
 // // DOM element IDs used in dropdown functionality

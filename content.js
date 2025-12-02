@@ -63,12 +63,12 @@ function initYouTubeCaptureButtons() {
 }
 
 async function addCaptureButtons() {
-  console.log("🔍 Scanning for YouTube video cards to add Capture buttons...");
+  // console.log("🔍 Scanning for YouTube video cards to add Capture buttons...");
   const cards = document.querySelectorAll(
     ".yt-lockup-view-model , div#dismissible.ytd-video-renderer , ytm-shorts-lockup-view-model , #dismissible.ytd-grid-video-renderer , div#playlist-items.ytd-playlist-panel-video-renderer"
   );
 
-  console.log(`Found ${cards.length} video cards.`);
+  // console.log(`Found ${cards.length} video cards.`);
 
   cards.forEach(card => {
     if (processedCards.has(card)) return; // already injected
@@ -102,7 +102,14 @@ async function addCaptureButtons() {
     e.stopPropagation();
     e.preventDefault();
 
-    const videoUrl = "https://www.youtube.com" + link.getAttribute("href");
+    const rawUrl = "https://www.youtube.com" + link.getAttribute("href");
+
+    // --- CLEAN URL ---
+    // Remove everything after "&"
+    let trimmedUrl = rawUrl.split("&")[0];
+
+    // Add "/" at the end
+    let videoUrl = trimmedUrl.endsWith("/") ? trimmedUrl : trimmedUrl + "/";
     console.log("🎥 Capture clicked:", videoUrl);
 
     // --- Store the original button state for resetting ---
@@ -115,7 +122,7 @@ async function addCaptureButtons() {
           { type: "SAVE_JOB", url: videoUrl, platform: "youtube" }
         )
         console.log("Response from background:", response);
-
+ 
         if (response?.status === "exists") {
           alert("This URL is already saved.");
         } else if (response?.status === "limit") {
@@ -152,6 +159,7 @@ async function addCaptureButtons() {
     });
   });
 }
+
 
 
 // 👀 Observe YouTube DOM changes

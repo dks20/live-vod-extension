@@ -21,6 +21,7 @@ const API_ENDPOINT = '172.168.1.64';
 const tabIdToLatest = new Map();
 
 let automationRunning = false;
+let currentAutomationTabId = null; // 👈 Track the automation tab globally
 
 // Case-insensitive regex for m3u8, ts, flv network requests
 const mediaRegex = /^(https?:\/\/[^#?]*\.(m3u8|ts|flv|mp4))(?:[#?].*)?$/i;
@@ -295,6 +296,11 @@ async function runBatchAutomation(platform = "youtube") {
   automationRunning = true;
   console.log("🚀 Starting continuous batch automation for", platform);
 
+  // ⭐ Store the original active tab
+  let startingTab = await chrome.tabs.query({ active: true, currentWindow: true });
+  startingTab = startingTab[0]?.id;
+  console.log("🚀 Starting continuous batch automation for", platform, startingTab);
+
   try {
     while (automationRunning) {
       const jobs = await getNextPendingJobs(platform, 5);
@@ -308,15 +314,33 @@ async function runBatchAutomation(platform = "youtube") {
 
       // 🖼 Capture screenshots
       const batchScreenshots = [];
+      const screenshotSuccessUrls = [];
       for (const job of jobs) {
+        if (!automationRunning) {
+          break;
+        }
         try {
           const blob = await captureMidFrameScreenshot(job.url, platform);
+
+          if (!blob) {
+            throw new Error("Screenshot was null"); // This forces it to jump to your catch block
+          }
           console.log("✅ Capture succeeded for:-----------------", job.urlId);
           batchScreenshots.push({ urlId: job.urlId, blob });
+          screenshotSuccessUrls.push(job.url);
           // await updateJob(job.url, platform, { status: "captured" });
         } catch (err) {
           console.error("❌ Capture failed for:", job.url, err);
           await updateJob(job.url, platform, { status: "failed", error: "failed while capturinng Screenshot" });
+        }
+      }
+
+      // ⭐ Go back to the original tab
+      if (startingTab) {
+        try {
+          await chrome.tabs.update(startingTab, { active: true });
+        } catch (e) {
+          console.warn("Could not return to starting tab:", e);
         }
       }
 
@@ -327,8 +351,8 @@ async function runBatchAutomation(platform = "youtube") {
 
       if (uploaded) {
         console.log("✅ Uploaded batch successfully.");
-        for (const job of jobs) {
-          await deleteJob(job.url, platform);
+        for (const url of screenshotSuccessUrls) {
+          await deleteJob(url, platform);
         }
       } else {
         console.warn("⚠️ Batch upload failed. Retrying...");
@@ -341,14 +365,14 @@ async function runBatchAutomation(platform = "youtube") {
           const retrySuccess = await uploadBatch(batchScreenshots, platform);
           if (retrySuccess) {
             success = true;
-            for (const job of jobs) await deleteJob(job.url, platform);
+            for (const url of screenshotSuccessUrls) await deleteJob(url, platform);
             console.log("✅ Batch uploaded on retry.");
           }
         }
 
         if (!success) {
           console.error("❌ All retries failed. Keeping jobs as 'failed'.");
-          for (const job of jobs) await updateJob(job.url, platform, { status: "failed", error: "failed while Uploading Screenshot" });
+          for (const url of screenshotSuccessUrls) await updateJob(url, platform, { status: "failed", error: "failed while Uploading Screenshot" });
         }
       }
     }
@@ -364,6 +388,7 @@ async function captureMidFrameScreenshot(sourceUrl, platform) {
   // Open a new tab for the target video URL
   const tab = await chrome.tabs.create({ url: sourceUrl, active: true });
   const tabId = tab.id;
+  currentAutomationTabId = tabId; // 👈 Track the automation tab
 
   // Wait for the page to finish loading
   await waitForTabLoad(tabId, platform);
@@ -421,12 +446,13 @@ async function captureMidFrameScreenshot(sourceUrl, platform) {
       return null;
     } finally {
       // Close the tab once done (success or failure)
+      if (currentAutomationTabId === tabId) currentAutomationTabId = null; // 👈 Clear tracking before closing
       await chrome.tabs.remove(tabId);
     }
   }
 
   // --------------------------
-  // 🎬 INSTAGRAM / FACEBOOK MID-FRAME
+  // 🎬 INSTAGRAM / FACEBOOK
   // --------------------------
   if (platform === "facebook" || platform === "instagram") {
     console.log("🎬 Capturing mid-frame screenshot for Facebook/Instagram video:", sourceUrl);
@@ -477,6 +503,7 @@ async function captureMidFrameScreenshot(sourceUrl, platform) {
       return null;
 
     } finally {
+      if (currentAutomationTabId === tabId) currentAutomationTabId = null; // 👈 Clear tracking before closing
       await chrome.tabs.remove(tabId);
     }
   }
@@ -712,31 +739,6 @@ async function collectMediaInfo(tabId, initiator) {
 
 // ------------------- ✅ YOUTUBE CAPTURE HANDLING -------------------
 
-// Listener for URL changes in any tab
-// chrome.runtime.onMessage.addListener(async (msg, sender) => {
-//     if (msg.action === "openAndCapture") {
-//     console.log("📸 Background received capture request for:", msg.url);
-//     const tab = await chrome.tabs.create({ url: msg.url, active: true });
-//     try {
-//       // Wait 4 seconds max (load + skip ad if possible)
-//       setTimeout(async () => {
-//         try {
-//           const imageUri = await chrome.tabs.captureVisibleTab();
-//           const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-//           const filename = `youtube_capture_${timestamp}.png`;
-//           await chrome.downloads.download({ url: imageUri, filename });
-//           await chrome.tabs.remove(tab.id);
-//         } catch (err) {
-//           console.error("❌ Capture failed:", err);
-//         }
-//       }, 4000);
-//     } catch (err) {
-//       console.error("Capture flow error:", err);
-//     }
-//   }
-// });
-
-
 function sendMessageToTab(tabId, message, retryCount = 0) {
   chrome.tabs.sendMessage(tabId, message, response => {
     if (chrome.runtime.lastError) {
@@ -757,23 +759,6 @@ function sendMessageToTab(tabId, message, retryCount = 0) {
   });
 }
 
-// ✅ Auto-inject when navigating or switching to YouTube tabs
-// ✅ YouTube Detection from Background
-// chrome.webNavigation.onCommitted.addListener(details => {
-//   if (details.url.includes("youtube.com") && details.frameId === 0) {
-//     console.log("✅ YouTube navigation detected:", details.url);
-//     sendMessageToTab(details.tabId, { action: "youtube" });
-//   }
-// }, { url: [{ hostContains: "youtube.com" }] });
-
-// // 2️⃣ When URL of any tab updates
-// chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-//   if (changeInfo.url && tab.active && changeInfo.url.includes("youtube.com")) {
-//       console.log("🎯 YouTube tab opened:", tab.url);
-//     sendMessageToTab(tab.id, { action: "youtube" });
-//   }
-// });
-
 chrome.tabs.onActivated.addListener(async (activeInfo) => {
   try {
     const tab = await chrome.tabs.get(activeInfo.tabId);
@@ -792,11 +777,22 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
   }
 });
 
+// -------------------------------------------------------------
+// 🛑 Safety Mechanisms: Stop automation on user intervention
+// -------------------------------------------------------------
 
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (automationRunning && tabId === currentAutomationTabId) {
+    console.warn("🛑 User closed the automation tab. Stopping automation.");
+    automationRunning = false;
+    currentAutomationTabId = null;
+  }
+});
 
-
-// Listener for browser startup
-// chrome.runtime.onStartup.addListener(() => {
-//   console.log("On startup is running");
-//   userDetails();
-// });
+chrome.tabs.onActivated.addListener((activeInfo) => {
+  if (automationRunning && currentAutomationTabId !== null && activeInfo.tabId !== currentAutomationTabId) {
+    console.warn("🛑 User switched tabs. Stopping automation.");
+    automationRunning = false;
+    currentAutomationTabId = null;
+  }
+});

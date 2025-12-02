@@ -99,7 +99,7 @@
 
 
       <!-- Dropdown Grid -->
-      <div class="dropdown-grid">
+      <div class="dropdown-grid" id="dropdown-grid">
         <!-- Client -->
         <div class="input-group">
           <div class="dropdown-container" data-dropdown="client">
@@ -126,19 +126,6 @@
           </div>
         </div>
 
-        <!-- TV Channel -->
-        <div class="input-group">
-          <div class="dropdown-container" data-dropdown="tvChannels">
-            <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
-            <label class="user-label">TV Channel Name<span style="color: red; margin-left: 2px;">*</span></label>
-            <div class="dropdown-caret"></div>
-            <div class="dropdown-content">
-              <div class="search-container"><input type="text" class="search-box" placeholder="Search channels...">
-              </div>
-              <div class="dropdown-items"></div>
-            </div>
-          </div>
-        </div>
 
         <!-- Country -->
         <div class="input-group">
@@ -146,6 +133,7 @@
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
             <label class="user-label">Select Country<span style="color: red; margin-left: 2px;">*</span></label>
             <div class="dropdown-caret"></div>
+            <span class="dropdown-clear-btn" style="display:none;">&times;</span>
             <div class="dropdown-content">
               <div class="search-container"><input type="text" class="search-box" placeholder="Search countries...">
               </div>
@@ -154,13 +142,26 @@
           </div>
         </div>
 
-        <!-- Search Engine (Fixed) -->
-        <div class="input-group" style="background: #f0f8f0; border-color: #28a745; cursor:not-allowed;">
+        <!-- Search Engine (Fixed)
+        <div class="input-group">
           <input required type="text" class="input" value="Website" readonly
             style="background-color: #DEDFE4; color: #000000; cursor:not-allowed;   font-size: 1rem;"
             data-selected-id="1">
           <label class="user-label" style=" color: #28a745; font-size: 0.77rem;">Search Engine<span
               style="color: red; margin-left: 2px;">*</span></label>
+        </div> -->
+
+        <!-- Search Engine -->
+        <div class="input-group">
+          <div class="dropdown-container" data-dropdown="searchEngine">
+            <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
+            <label class="user-label">Select Search Engine<span style="color: red; margin-left: 2px;">*</span></label>
+            <div class="dropdown-caret"></div>
+            <div class="dropdown-content">
+              <div class="search-container"><input type="text" class="search-box" placeholder="Search engines..."></div>
+              <div class="dropdown-items"></div>
+            </div>
+          </div>
         </div>
 
         <!-- Infringement Type -->
@@ -170,6 +171,7 @@
             <label class="user-label">Select Infringement Type<span
                 style="color: red; margin-left: 2px;">*</span></label>
             <div class="dropdown-caret"></div>
+            <span class="dropdown-clear-btn" style="display:none;">&times;</span>
             <div class="dropdown-content">
               <div class="search-container"><input type="text" class="search-box" placeholder="Search infringement...">
               </div>
@@ -184,6 +186,7 @@
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
             <label class="user-label">Select Audio Language<span style="color: red; margin-left: 2px;">*</span></label>
             <div class="dropdown-caret"></div>
+            <span class="dropdown-clear-btn" style="display:none;">&times;</span>
             <div class="dropdown-content">
               <div class="search-container"><input type="text" class="search-box" placeholder="Search languages...">
               </div>
@@ -196,11 +199,44 @@
         <div class="input-group" style="display: none;">
           <div class="dropdown-container" data-dropdown="qualityOfPrint">
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
-            <label class="user-label">Select Print Qualty<span style="color: red; margin-left: 2px;">*</span></label>
+            <label class="user-label">Select Print Quality<span style="color: red; margin-left: 2px;">*</span></label>
             <div class="dropdown-caret"></div>
+            <span class="dropdown-clear-btn" style="display:none;">&times;</span>
             <div class="dropdown-content">
               <div class="search-container"><input type="text" class="search-box"
                   placeholder="Search quality of print...">
+              </div>
+              <div class="dropdown-items"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TV Channel -->
+        <div class="input-group">
+          <div class="dropdown-container" data-dropdown="tvChannels">
+            <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
+            <label class="user-label">TV Channel Name<span style="color: red; margin-left: 2px;">*</span></label>
+            <div class="dropdown-caret"></div>
+            <span class="dropdown-clear-btn" style="display:none;">&times;</span>
+            <div class="dropdown-content">
+              <div class="search-container"><input type="text" class="search-box" placeholder="Search channels...">
+              </div>
+              <div class="dropdown-items"></div>
+            </div>
+          </div>
+        </div>
+
+
+        <!-- Subtitle language -->
+        <div class="input-group" style="display: none;">
+          <div class="dropdown-container" data-dropdown="subtitleLanguage">
+            <input type="text" class="input dropdown-input" autocomplete="off" readonly>
+            <label class="user-label">Select Subtitle Language</label>
+            <div class="dropdown-caret"></div>
+            <span class="dropdown-clear-btn" style="display:none;">&times;</span>
+            <div class="dropdown-content">
+              <div class="search-container"><input type="text" class="search-box"
+                  placeholder="Search subtitle language...">
               </div>
               <div class="dropdown-items"></div>
             </div>
@@ -213,6 +249,7 @@
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
             <label class="user-label">Client Share<span style="color: red; margin-left: 2px;">*</span></label>
             <div class="dropdown-caret"></div>
+            <span class="dropdown-clear-btn" style="display:none;">&times;</span>
             <div class="dropdown-content">
               <div class="search-container"><input type="text" class="search-box" placeholder="Search Yes/No..."></div>
               <div class="dropdown-items"></div>
@@ -220,6 +257,9 @@
           </div>
         </div>
       </div>
+
+      <!-- Selected Languages Chips -->
+      <div id="selected-languages-container" class="selected-chips-container"></div>
 
       <!-- Text Fields -->
 
@@ -241,6 +281,11 @@
       <div class="input-group text-field" style="margin-top: 12px;">
         <textarea id="noteInput" class="input text-input" rows="2"></textarea>
         <label class="user-label">Note <span class="word-limit">(0 / 50 words)</span></label>
+      </div>
+
+      <div class="input-group text-field" style="margin-top: 12px;">
+        <textarea id="battingAppInput" class="input text-input" rows="1"></textarea>
+        <label class="user-label">Batting App Name<span class="word-limit">(0 / 50 words)</span></label>
       </div>
 
       <div class="input-group text-field" style="margin-top: 12px; position: relative;">
@@ -267,11 +312,11 @@
 
         <!-- Toggle Row -->
         <div class="toggle-row">
-          <button id="checkStatusBtn">Check Status</button>
+          <button id="checkAvailabilityBtn">Validate & Save Data</button>
           <div style="display: flex; align-items: center; gap: 6px;">
-            <label id="toggle-label">Report all</label>
+            <label id="toggle-label">Upload all</label>
             <label class="switch">
-              <input type="checkbox" id="reportToggle">
+              <input type="checkbox" id="uploadToggle">
               <span class="slider"></span>
             </label>
           </div>
@@ -281,6 +326,7 @@
         <div class="url-box" id="youtube-url-list" contenteditable="true">
         </div>
       </div>
+
 
       <!-- Screenshot -->
       <!-- <h3 style="margin-top:20px;">Current Tab Screenshot</h3>

@@ -48,7 +48,7 @@ let currentPage = "default"
 let istoggled = false; // Toggle state for reporting one/all URLs
 let userId = null;  // Current user ID from login
 let capturedScreenshotBase64 = null; // Base64 encoded screenshot captured from content script
-const searchengineId = "3A3099FC-D46F-11ED-9B5B-00155DE3E4A5"; // Fixed search engine ID for this extensio
+// const searchengineId = "3A3099FC-D46F-11ED-9B5B-00155DE3E4A5"; // Fixed search engine ID for this extensio
 
 const elements = {
   getUrlsBtn: document.getElementById("getUrlsBtn"),
@@ -66,7 +66,7 @@ const elements = {
   screenshotSection: document.getElementById("screenshotSection"),
   youtubeSection: document.getElementById("youtube-section"),
   youtubeUrlList: document.getElementById("youtube-url-list"),
-  toggle: document.getElementById("reportToggle"),
+  toggle: document.getElementById("uploadToggle"),
   toggleLabel: document.getElementById("toggle-label"),
 };
 
@@ -75,37 +75,76 @@ const elements = {
 
 
 function displayUi(platform, currentUrl = "") {
-  const hide = ids => ids.forEach(id => (document.getElementById(id).style.display = "none"));
-  const hideParent = ids => ids.forEach(id => (document.getElementById(id).parentElement.style.display = "none"));
-  const show = ids => ids.forEach(id => (document.getElementById(id).style.display = "block"));
+  const hide = ids => ids.forEach(id => { const el = document.getElementById(id); if (el) el.style.display = "none"; });
+  const hideParent = ids => ids.forEach(id => { const el = document.getElementById(id); if (el?.parentElement) el.parentElement.style.display = "none"; });
+  const show = ids => ids.forEach(id => { const el = document.getElementById(id); if (el) el.style.display = "block"; });
 
-  // Hide everything first
-  if (platform === "youtube" || platform === "facebook" || platform === "instagram") {
-    hide(["screenshotSection", "sourceUrlContainer", "m3u8UrlContainer", "getUrlsBtn", "clearCurrentUrlBtn"]);
-    hideParent(["noteInput", "ddlInput1", "ddlInput2", "ddlInput3", "websiteLanguage"]);
+  const toggleGroupDisplay = (selector, visible, required = null) => {
+    const group = document.querySelector(selector);
+    if (!group) return;
 
-    // Showing quality of print dropdown for facebook
-    if (platform === "facebook") {
-      const qualtyOfPrintDropdown = document.querySelector('[data-dropdown="qualityOfPrint"]');
-      if (qualtyOfPrintDropdown) qualtyOfPrintDropdown.closest('.input-group').style.display = 'block';
+    const wrapper = group.closest(".input-group");
+    if (wrapper) wrapper.style.display = visible ? "block" : "none";
+
+    const input = group.querySelector("input");
+    const asterisk = group.querySelector("label span");
+
+    if (required !== null && input) {
+      required ? input.setAttribute("required", "true") : input.removeAttribute("required");
+      if (asterisk) asterisk.style.display = required ? "inline" : "none";
     }
+  };
+
+  // --------------------------------------------------
+  // MAIN LOGIC FOR YOUTUBE / FACEBOOK / INSTAGRAM
+  // ------------------------------------------------
+  if (["youtube", "facebook", "instagram"].includes(platform)) {
+
+    // Hide initial UI sections
+    hide(["screenshotSection", "sourceUrlContainer", "m3u8UrlContainer", "getUrlsBtn", "clearCurrentUrlBtn"]);
+    hideParent(["noteInput", "battingAppInput", "ddlInput1", "ddlInput2", "ddlInput3", "websiteLanguage"]);
+
+    // Caption Language dropdown (always shown)
+    toggleGroupDisplay('[data-dropdown="subtitleLanguage"]', true);
+
+    // Quality of Print dropdown
+    const qualitySelector = '[data-dropdown="qualityOfPrint"]';
+    if (platform === "facebook") {
+      toggleGroupDisplay(qualitySelector, true, true);
+    } else if (platform === "instagram" || platform === "default") {
+      toggleGroupDisplay(qualitySelector, true, false);
+    }
+
+    // Show main UI sections
     show(["part1", "part2", "youtube-section", "infringingUrlContainer"]);
-    elements.currentInfringingUrlInput.value = currentUrl || "Not Found";
-    const submitButton = document.getElementById('sendToMediaScan');
-    if (submitButton) submitButton.textContent = 'Send all to Mediascan';
 
-    // Update label
-    const label = document.querySelector('label[for="currentInfringingUrlInput"]');
-    if (label) label.innerHTML = 'Source URL<span style="color: red;">*</span>';
+    // Fill current URL
+    if (elements.currentInfringingUrlInput) {
+      elements.currentInfringingUrlInput.value = currentUrl || "Not Found";
+    }
 
-    // Hide unwantented dropdowns
-    const searchEngineInput = document.querySelector('[data-selected-id="1"]');
-    if (searchEngineInput) searchEngineInput.closest('.input-group').style.display = 'none';
+    // Update Submit button
+    const submitBtn = document.getElementById("sendToMediaScan");
+    if (submitBtn) submitBtn.textContent = "Send all to Mediascan";
 
-    const infringementDropdown = document.querySelector('[data-dropdown="tvChannels"]');
-    if (infringementDropdown) infringementDropdown.closest('.input-group').style.display = 'none';
+    // Update label text
+    const srcLabel = document.querySelector('label[for="currentInfringingUrlInput"]');
+    if (srcLabel) {
+      srcLabel.innerHTML = 'Source URL<span style="color: red;">*</span>';
+    }
 
-  } else {
+    // Hide search engine input
+    toggleGroupDisplay('[data-selected-id="1"]', false);
+
+    // TV Channel dropdown logic
+    if (platform === "youtube") {
+      toggleGroupDisplay('[data-dropdown="tvChannels"]', true, false);
+    } else {
+      toggleGroupDisplay('[data-dropdown="tvChannels"]', false, true);
+    }
+
+  } else {           // DEFAULT STATE FOR OTHER PLATFORMS 
+    toggleGroupDisplay('[data-dropdown="qualityOfPrint"]', true, false);
     show(["part1", "part2"]);
   }
 }
@@ -115,15 +154,20 @@ function toggleMediaScanButton(total, checked) {
   const submitButton = document.getElementById('sendToMediaScan');
   if (!submitButton) return;
 
+
   // When all URLs are checked, show the button
   if (total > 0 && total === checked) {
     submitButton.style.display = 'block';
+
+    // document.getElementById('part2').style.display = "none"
+
   } else {
     submitButton.style.display = 'none';
+
   }
 
   // (Optional) reset its text every time it appears
-  submitButton.textContent = 'Send all to Mediascan';
+  submitButton.textContent = 'Start Screenshot Capturing';
 }
 
 
@@ -172,6 +216,7 @@ function exportFailedJobsToCSV(failedJobs) {
 async function populateSimpleUrlList(urls = [], platform = "youtube") {
   const box = elements.youtubeUrlList;
   box.innerHTML = "";
+  document.getElementById('part1').style.display = "none"
 
   // ---- Handle empty case ----
   if (!urls.length) {
@@ -377,10 +422,10 @@ function updateUrlCounts(total, pending, checked, failed) {
 // ============ TOGGLE HANDLER ============
 async function setupToggle(activeUrl) {
   const { toggle, toggleLabel, youtubeUrlList, screenshotSection } = elements;
-  const checkStatusBtn = document.getElementById('checkStatusBtn');
+  const checkAvailabilityBtn = document.getElementById('checkAvailabilityBtn');
 
   // Status check button for urls wheather they are already present in db or not 
-  checkStatusBtn.onclick = async () => {
+  checkAvailabilityBtn.onclick = async () => {
 
     // First Check client and assset selected or not
     // Get form data
@@ -394,7 +439,7 @@ async function setupToggle(activeUrl) {
       if (validation.missingFields.length > 0) {
         const firstMissing = validation.missingFields[0];
         showError(`Please fill the field: ${firstMissing}`);
-        setButtonState(checkStatusBtn, { text: "Field Missing", color: "red", shake: true, resetAfter: 1500 });
+        setButtonState(checkAvailabilityBtn, { text: "Field Missing", color: "red", shake: true, resetAfter: 1500 });
         return;
       }
 
@@ -402,11 +447,11 @@ async function setupToggle(activeUrl) {
       if (validation.invalidFields.length > 0) {
         const firstInvalid = validation.invalidFields[0];
         showError(firstInvalid.message);
-        setButtonState(checkStatusBtn, { text: firstInvalid.field === 'sourceUrl' ? "Invalid Source URL" : "Invalid URL Format", color: "red", shake: true, resetAfter: 1500 });
+        setButtonState(checkAvailabilityBtn, { text: firstInvalid.field === 'sourceUrl' ? "Invalid Source URL" : "Invalid URL Format", color: "red", shake: true, resetAfter: 1500 });
         return;
       }
     }
-    setButtonState(checkStatusBtn, { text: "checking...", color: "gray", loading: true });
+    setButtonState(checkAvailabilityBtn, { text: "checking...", color: "gray", loading: true });
     // Get all source urls
     const allurls = await getAllJobs(currentPage);
     console.log("check ", allurls);
@@ -427,7 +472,7 @@ async function setupToggle(activeUrl) {
 
     if (!response.success) {
       console.error("❌ Upload failed:", response.message);
-      setButtonState(checkStatusBtn, { text: "Failed!", color: "red", resetAfter: 2500 });
+      setButtonState(checkAvailabilityBtn, { text: "Failed!", color: "red", resetAfter: 2500 });
       showErrorMessage(response.message);
       return;
     }
@@ -437,7 +482,7 @@ async function setupToggle(activeUrl) {
     populateSimpleUrlList(updatedJobs, currentPage);
 
     console.log("✅ Upload success:", response.data);
-    setButtonState(checkStatusBtn, { text: "Done!", color: "green", resetAfter: 2500 });
+    setButtonState(checkAvailabilityBtn, { text: "Done!", color: "green", resetAfter: 2500 });
     showSuccess("All URLs checked successfully!");
 
     // if (response.errorMessage){
@@ -454,26 +499,28 @@ async function setupToggle(activeUrl) {
 
   toggle.addEventListener("change", async () => {
     const isSingle = toggle.checked;
-    toggleLabel.textContent = isSingle ? "Report one" : "Report all";
+    toggleLabel.textContent = isSingle ? "Upload one" : "Upload all";
 
     // Toggle display of sections
     youtubeUrlList.style.display = isSingle ? "none" : "block";
     screenshotSection.style.display = isSingle ? "block" : "none";
 
     /// Keep toggle position fixed — use visibility instead of display
-    checkStatusBtn.style.visibility = isSingle ? "hidden" : "visible";
+    checkAvailabilityBtn.style.visibility = isSingle ? "hidden" : "visible";
 
     if (isSingle) {
       istoggled = true;
+      document.getElementById('part1').style.display = "block"
       const submitButton = document.getElementById('sendToMediaScan');
       if (submitButton) submitButton.textContent = 'Send to Mediascan';
       submitButton.style.display = 'block';
       await refreshScreenshot();
     } else {
       istoggled = false;
-      displayUi("youtube", activeUrl);
+      displayUi(currentPage, activeUrl);
       const urls = await getAllJobs(currentPage);
-      console.log("here are the youtube urls", urls);
+      // document.getElementById('part1').style.display = "none"
+      console.log(`here are the ${currentPage} urls.....`, urls);
       populateSimpleUrlList(urls, currentPage);
     }
   });
@@ -503,7 +550,7 @@ async function checkLogin() {
 
       displayUi(currentPage, activeUrl);
       const urls = await getAllJobs(currentPage);
-      console.log("here are the youtube urls", urls);
+      console.log(`here are the ${currentPage} urls`, urls);
       populateSimpleUrlList(urls, currentPage);
       await setupToggle(activeUrl);
       // document.getElementById('reportYoutube').style.display = 'inline-block';
@@ -615,7 +662,12 @@ async function handlePasteInUrlBox(event) {
   let newUrls = [];
   switch (platform) {
     case "youtube":
-      newUrls = [...new Set(matches.map(m => `https://www.youtube.com/watch?v=${m[1]}`))];
+      newUrls = [...new Set(
+        matches.map(m => {
+          let base = `https://www.youtube.com/watch?v=${m[1]}`;
+          return base.endsWith("/") ? base : base + "/";   // ✅ ADD SLASH HERE
+        })
+      )];
       break;
 
     case "instagram":
@@ -872,6 +924,7 @@ function syncDDLIndex1WithSourceUrls() {
 
   const isSourceValid = sourceValue &&
     sourceValue !== "No iframe URLs found" &&
+    sourceValue !== "No iframe or stream URLs found" &&
     sourceValue !== "Loading..." &&
     sourceValue !== "Error fetching URLs";
 
@@ -883,7 +936,8 @@ function syncDDLIndex1WithSourceUrls() {
   if (isSourceValid && isM3u8Valid) {
     ddlInput1.value = sourceValue;
     console.log("🔄 DDL Index 1 synced with selected source URL:", sourceValue);
-  } else {
+  }
+  else {
     ddlInput1.value = "";
     console.log("🔄 DDL Index 1 cleared (both M3U8 and Source URL required)");
   }
@@ -1049,16 +1103,36 @@ function getFormData(platform = "default") {
     // screenshot: capturedScreenshotBase64 || '',
   };
   // If YouTube or Facebook → return only the base data
-  if (platform === "youtube" || platform === "instagram") {
+  if (platform === "youtube") {
     if (istoggled) {
       return {
         ...formData,
+        tvChannelId: getSelectedValue('tvChannels'),
+        subtitleLanguageId: getSelectedValue('subtitleLanguage'),
         urls: [document.getElementById('currentInfringingUrlInput')?.value || ''],
         singleSend: true
       };
     } else if (!istoggled) {
       return {
         ...formData,
+        tvChannelId: getSelectedValue('tvChannels'),
+        subtitleLanguageId: getSelectedValue('subtitleLanguage'),
+        singleSend: false
+      };
+    }
+  }
+  if (platform === "instagram") {
+    if (istoggled) {
+      return {
+        ...formData,
+        subtitleLanguageId: getSelectedValue('subtitleLanguage'),
+        urls: [document.getElementById('currentInfringingUrlInput')?.value || ''],
+        singleSend: true
+      };
+    } else if (!istoggled) {
+      return {
+        ...formData,
+        subtitleLanguageId: getSelectedValue('subtitleLanguage'),
         singleSend: false
       };
     }
@@ -1068,12 +1142,14 @@ function getFormData(platform = "default") {
       return {
         ...formData,
         qualityOfPrintId: getSelectedValue('qualityOfPrint'),
+        subtitleLanguageId: getSelectedValue('subtitleLanguage'),
         urls: [document.getElementById('currentInfringingUrlInput')?.value || ''],
         singleSend: true
       };
     } else if (!istoggled) {
       return {
         ...formData,
+        subtitleLanguageId: getSelectedValue('subtitleLanguage'),
         qualityOfPrintId: getSelectedValue('qualityOfPrint'),
         singleSend: false
       };
@@ -1081,13 +1157,30 @@ function getFormData(platform = "default") {
   }
   // Otherwise (default or others) → add extra fields
   if (platform === "default") {
+
+    const m3u8Value = elements.currentM3u8UrlInput.value.trim();
+    const sourceValue = getSelectedSourceUrl();
+
+    const isSourceValid = sourceValue &&
+      sourceValue !== "No iframe URLs found" &&
+      sourceValue !== "No iframe or stream URLs found" &&
+      sourceValue !== "Loading..." &&
+      sourceValue !== "Error fetching URLs";
+
+    const isM3u8Valid = m3u8Value &&
+      m3u8Value !== "No HLS URLs found" &&
+      m3u8Value !== "Loading..." &&
+      m3u8Value !== "Error fetching URLs";
+
     return {
       ...formData, // spread base fields
       tvChannelId: getSelectedValue('tvChannels'),
-      searchEngineId: searchengineId,
+      qualityOfPrintId: getSelectedValue('qualityOfPrint'),
+      searchEngineId: getSelectedValue('searchEngine'),
       infringingUrl: document.getElementById('currentInfringingUrlInput')?.value || '',
-      sourceUrl: getSelectedSourceUrl(),
+      sourceUrl: isSourceValid ? sourceValue : isM3u8Valid ? m3u8Value : "",
       note: document.getElementById('noteInput')?.value || '',
+      battingAppInput: document.getElementById('battingAppInput')?.value || '',
       ddlIndex1: document.getElementById('ddlInput1')?.value || '',
       ddlIndex2: document.getElementById('ddlInput2')?.value || '',
       ddlIndex3: document.getElementById('ddlInput3')?.value || '',
@@ -1217,6 +1310,7 @@ async function initializePopup() {
     // Setup word counters
     setupWordCounter('keywordInput', 50);
     setupWordCounter('noteInput', 50);
+    setupWordCounter('battingAppInput', 50);
 
     // // Load saved URLs for current tab
     // await loadSavedUrls();

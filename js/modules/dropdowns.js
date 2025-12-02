@@ -22,11 +22,13 @@ const selectedValues = {
   client: null,        // Selected client ID
   asset: null,         // Selected asset ID  
   tvChannels: null,   // Selected TV channel ID
+  searchEngine: null,
   country: null,       // Selected country ID
   language: null,      // Selected language ID
   infringement: null,  // Selected infringement type ID
   clientShare: null,   // Selected client share (yes/no)
-  qualityOfPrint: null
+  qualityOfPrint: null,
+  subtitleLanguage: []  // Multi-select for subtitle language
 };
 
 
@@ -41,11 +43,13 @@ export function loadDropdownData(data) {
   // Populate each dropdown with its corresponding data
   // Uses 'id' as value and 'name' as display text
   populateDropdown(DROPDOWN_TYPES.CLIENT, data.clients || [], 'id', 'name');
+  populateDropdown(DROPDOWN_TYPES.SEARCH_ENGINE, data.searchengines || [], 'id', 'name');
   populateDropdown(DROPDOWN_TYPES.TV_CHANNELS, data.channels || [], 'id', 'name');
   populateDropdown(DROPDOWN_TYPES.COUNTRY, data.countries || [], 'id', 'name');
   populateDropdown(DROPDOWN_TYPES.INFRINGEMENT, data.infringementtypes || [], 'id', 'name');
   populateDropdown(DROPDOWN_TYPES.LANGUAGE, data.languages || [], 'id', 'name');
   populateDropdown(DROPDOWN_TYPES.PRINT_QUALITY, data.qualityofprints || [], 'id', 'name');
+  populateDropdown(DROPDOWN_TYPES.SUBTITLE_LANGUAGE, data.languages || [], 'id', 'name');
 
   // Client share is hardcoded as it's just Yes/No
   populateDropdown(DROPDOWN_TYPES.CLIENT_SHARE, [
@@ -78,11 +82,12 @@ function initializeDropdownContainer(container, type) {
   const searchBox = container.querySelector('.search-box');
   const itemsContainer = container.querySelector('.dropdown-items');
   const caret = container.querySelector('.dropdown-caret');
+  const clearBtn = container.querySelector('.dropdown-clear-btn');
   const inputGroup = container.closest('.input-group');
 
   // Store dropdown state
   dropdownStates[type] = {
-    container, input, content, searchBox, itemsContainer, caret, inputGroup,
+    container, input, content, searchBox, itemsContainer, caret, inputGroup, clearBtn,
     selectedId: null, selectedLabel: null, isOpen: false
   };
 
@@ -91,6 +96,14 @@ function initializeDropdownContainer(container, type) {
   // Setup event listeners
   input.addEventListener('click', () => toggleDropdownVisibility(type));
   input.addEventListener('focus', () => input.classList.add(CSS_CLASSES.LABEL_UP));
+
+  // Clear button functionality
+  if (clearBtn) {
+    clearBtn.addEventListener('click', (e) => {
+      e.stopPropagation(); // Prevent opening dropdown
+      clearDropdownSelection(type);
+    });
+  }
 
   // Click outside to close
   document.addEventListener('click', (e) => {
@@ -160,6 +173,38 @@ async function selectDropdownItem(type, id, label) {
   const state = dropdownStates[type];
   if (!state) return;
 
+  // Handle Multi-Select for Subtitle Language
+  if (type === DROPDOWN_TYPES.SUBTITLE_LANGUAGE) {
+    const index = selectedValues[type].indexOf(id);
+
+    if (index === -1) {
+      // Check limit
+      if (selectedValues[type].length >= 5) {
+        // Optional: Show a toast or alert
+        // alert("You can select up to 5 languages.");
+        return;
+      }
+      selectedValues[type].push(id);
+    } else {
+      selectedValues[type].splice(index, 1);
+    }
+
+    // Update UI for multi-select
+    const item = state.itemsContainer.querySelector(`[data-value="${id}"]`);
+    if (item) item.classList.toggle('selected');
+
+    // Update input text
+    state.input.value = `${selectedValues[type].length} Selected`;
+    state.input.setAttribute('data-value', JSON.stringify(selectedValues[type]));
+
+    // Render chips
+    renderSelectedLanguageChips(type);
+
+    updateDropdownLabelState(type);
+    // Do NOT close dropdown
+    return;
+  }
+
   state.selectedId = id;
   state.selectedLabel = label;
 
@@ -228,9 +273,13 @@ function populateDropdown(type, items, valueField, labelField) {
 
   // console.log(`Populating ${type} with ${items.length} items`);
 
-  const html = items.map(item =>
-    `<div class="${CSS_CLASSES.DROPDOWN_ITEM}" data-value="${item[valueField]}">${item[labelField]}</div>`
-  ).join('');
+  const html = items.map(item => {
+    const isSelected = Array.isArray(selectedValues[type])
+      ? selectedValues[type].includes(item[valueField])
+      : selectedValues[type] === item[valueField];
+    const selectedClass = isSelected ? 'selected' : '';
+    return `<div class="${CSS_CLASSES.DROPDOWN_ITEM} ${selectedClass}" data-value="${item[valueField]}">${item[labelField]}</div>`;
+  }).join('');
 
   state.itemsContainer.innerHTML = html;
 }
@@ -250,6 +299,16 @@ function clearDropdownSelection(type) {
   state.input.removeAttribute('data-value');
   state.searchBox.value = '';
 
+  // Handle Multi-Select Clear
+  if (type === DROPDOWN_TYPES.SUBTITLE_LANGUAGE) {
+    selectedValues[type] = [];
+    const selectedItems = state.itemsContainer.querySelectorAll('.dropdown-item.selected');
+    selectedItems.forEach(el => el.classList.remove('selected'));
+    renderSelectedLanguageChips(type);
+  } else {
+    selectedValues[type] = null;
+  }
+
   // Only clear items for asset dropdown
   if (type === DROPDOWN_TYPES.ASSET) {
     state.itemsContainer.innerHTML = '';
@@ -264,7 +323,7 @@ function clearDropdownSelection(type) {
   }
 
   updateDropdownLabelState(type);
-  selectedValues[type] = null;
+  // selectedValues[type] = null; // Handled above
 }
 
 /**
@@ -323,6 +382,11 @@ function updateDropdownLabelState(type) {
   state.input.classList.toggle(CSS_CLASSES.EMPTY, !hasValue);
   state.input.classList.add(CSS_CLASSES.LABEL_UP);
   state.inputGroup.classList.toggle(CSS_CLASSES.HAS_VALUE, hasValue);
+
+  // Toggle clear button visibility
+  if (state.clearBtn) {
+    state.clearBtn.style.display = hasValue ? 'block' : 'none';
+  }
 }
 
 /**
@@ -353,8 +417,10 @@ async function handleClientSelection(clientId, isSelected = false) {
   try {
     displaySuccessMessage("Connecting to mediacScan to fetch assets...", 0);
     // changing cursor style and placeholder when waiting for assets
-    assetState.searchBox.placeholder = "Loading assets...";
-    assetState.searchBox.style = "cursor:not-allowed";
+    if (assetState && assetState.searchBox) {
+      assetState.searchBox.placeholder = "Loading assets...";
+      assetState.searchBox.style = "cursor:not-allowed";
+    }
     const result = await fetchAssets(clientId);
 
     if (result.success && result.data) {
@@ -363,18 +429,24 @@ async function handleClientSelection(clientId, isSelected = false) {
         populateDropdown(DROPDOWN_TYPES.ASSET, result.data, 'id', 'name');
         console.log(`Found ${result.data.length} assets`);
         // Reset cursor style when assets are found
-        assetState.searchBox.style.cursor = "text";
+        if (assetState && assetState.searchBox) {
+          assetState.searchBox.style.cursor = "text";
+        }
       }
       else {
         // changing cursor style and placeholder when no assets found 
-        assetState.searchBox.placeholder = "No assets found";
-        assetState.searchBox.style = "cursor:not-allowed";
+        if (assetState && assetState.searchBox) {
+          assetState.searchBox.placeholder = "No assets found";
+          assetState.searchBox.style = "cursor:not-allowed";
+        }
         console.log("No assets found for this client");
       }
     } else {
       // changing cursor style and placeholder when not able to fetch assets
-      assetState.searchBox.placeholder = "Not able to fetch assets";
-      assetState.searchBox.style = "cursor:not-allowed";
+      if (assetState && assetState.searchBox) {
+        assetState.searchBox.placeholder = "Not able to fetch assets";
+        assetState.searchBox.style = "cursor:not-allowed";
+      }
       displayLoadingErrorMessage("Failed to fetch assets , check mediascan", 3000);
       console.error("Failed to fetch assets:", result.error);
     }
@@ -418,6 +490,9 @@ export async function initializeDefaultValues() {
 
     // Add current selections
     Object.entries(dropdownStates).forEach(([type, state]) => {
+      // Skip subtitle language from defaults
+      if (type === DROPDOWN_TYPES.SUBTITLE_LANGUAGE) return;
+
       if (state?.selectedId && state?.selectedLabel) {
         defaultData.ids[type] = state.selectedId;
         defaultData.labels[type] = state.selectedLabel;
@@ -523,5 +598,60 @@ export async function initializeDefaultValues() {
 
   // Initial button visibility update
   await updateDefaultButtonsVisibility();
+}
+
+/**
+ * Render selected language chips
+ */
+function renderSelectedLanguageChips(type) {
+  const container = document.getElementById('selected-languages-container');
+  if (!container) return;
+
+  container.innerHTML = '';
+  const state = dropdownStates[type];
+
+  selectedValues[type].forEach(id => {
+    // Find label from dropdown items
+    const item = state.itemsContainer.querySelector(`[data-value="${id}"]`);
+    const label = item ? item.textContent : id;
+
+    const chip = document.createElement('div');
+    chip.className = 'language-chip';
+    chip.innerHTML = `
+      ${label}
+      <span class="chip-remove" data-id="${id}">&times;</span>
+    `;
+
+    chip.querySelector('.chip-remove').addEventListener('click', (e) => {
+      e.stopPropagation();
+      removeLanguageSelection(type, id);
+    });
+
+    container.appendChild(chip);
+  });
+}
+
+/**
+ * Remove a language selection from chip
+ */
+function removeLanguageSelection(type, id) {
+  const index = selectedValues[type].indexOf(id);
+  if (index !== -1) {
+    selectedValues[type].splice(index, 1);
+
+    // Update Dropdown UI
+    const state = dropdownStates[type];
+    const item = state.itemsContainer.querySelector(`[data-value="${id}"]`);
+    if (item) item.classList.remove('selected');
+
+    // Update Input
+    state.input.value = selectedValues[type].length > 0
+      ? `${selectedValues[type].length} Selected`
+      : '';
+    state.input.setAttribute('data-value', JSON.stringify(selectedValues[type]));
+
+    updateDropdownLabelState(type);
+    renderSelectedLanguageChips(type);
+  }
 }
 

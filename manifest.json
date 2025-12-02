@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Sports Screenshot Extension",
+  "name": "Markscan Discovery & Screenshot Tool",
   "version": "1.0.0",
   "icons": {
     "16": "icons/logo16.png",
@@ -9,7 +9,7 @@
     "128": "icons/logo128.png"
   },
   "host_permissions": [
-  "<all_urls>" 
+    "<all_urls>"
   ],
   "permissions": [
     "tabs",
@@ -26,13 +26,17 @@
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["content.js"],
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_start",
       "all_frames": true
     }
   ],
   "action": {
     "default_popup": "popup.html"
-  }  
+  }
 }

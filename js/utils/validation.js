@@ -41,12 +41,12 @@ function isValidUrlOrDomain(text) {
     // Add http:// if no protocol specified
     const url = new URL(input.includes("://") ? input : "http://" + input);
     const hostname = url.hostname;
-    console.log("🌐 Hostname:", hostname);
+    console.log("Hostname:", hostname);
 
     // Must have at least domain.tld format
     const parts = hostname.split(".");
     if (parts.length < 2) {
-      console.log("❌ Missing TLD");
+      console.log("Missing TLD");
       return false;
     }
 
@@ -56,10 +56,10 @@ function isValidUrlOrDomain(text) {
       p => /^[a-zA-Z0-9-]+$/.test(p) && !p.startsWith("-") && !p.endsWith("-")
     );
 
-    console.log(isValid ? "✅ Valid URL/domain" : "❌ Invalid hostname parts");
+    console.log(isValid ? "Valid URL/domain" : "Invalid hostname parts");
     return isValid;
   } catch (error) {
-    console.log("❌ Invalid URL format:", error.message);
+    console.log("Invalid URL format:", error.message);
     return false;
   }
 }

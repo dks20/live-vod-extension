@@ -207,6 +207,7 @@ body {
     transform: translateY(-100%);
     opacity: 0;
   }
+
   to {
     transform: translateY(0);
     opacity: 1;
@@ -218,6 +219,7 @@ body {
     transform: translateY(0);
     opacity: 1;
   }
+
   to {
     transform: translateY(-100%);
     opacity: 0;
@@ -234,7 +236,7 @@ body {
   background-color: #cefdcc;
   color: #001932;
   border: 1px solid #d5febb;
-  
+
 }
 
 /* Buttons */
@@ -396,7 +398,7 @@ input.field-input {
 .text-field .input {
   border-color: #ccc;
   resize: vertical;
-  
+
 }
 
 .text-field .input:focus {
@@ -486,14 +488,16 @@ fault Buttons Styling */
 }
 
 /* Edit mode visual feedback */
-textarea:not([readonly]), input:not([readonly]) {
+textarea:not([readonly]),
+input:not([readonly]) {
   border-color: #1a73e8 !important;
   box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.2) !important;
   background: #fff !important;
 }
 
 /* Smooth transitions for edit mode */
-textarea, input[type="text"] {
+textarea,
+input[type="text"] {
   transition: all 0.2s ease;
 }
 
@@ -507,17 +511,26 @@ textarea, input[type="text"] {
 } */
 
 /* Hide horizontal scrollbar for source and m3u8 textareas while allowing scroll */
-#currentSourceUrlInput, #currentM3u8UrlInput {
-  overflow-x: auto; /* allow scrolling programmatically */
-}
-#currentSourceUrlInput::-webkit-scrollbar, #currentM3u8UrlInput::-webkit-scrollbar {
-  height: 0; /* hide horizontal scrollbar in webkit */
-}
-#currentSourceUrlInput {
-  scrollbar-width: none; /* Firefox */
-}
+#currentSourceUrlInput,
 #currentM3u8UrlInput {
-  scrollbar-width: none; /* Firefox */
+  overflow-x: auto;
+  /* allow scrolling programmatically */
+}
+
+#currentSourceUrlInput::-webkit-scrollbar,
+#currentM3u8UrlInput::-webkit-scrollbar {
+  height: 0;
+  /* hide horizontal scrollbar in webkit */
+}
+
+#currentSourceUrlInput {
+  scrollbar-width: none;
+  /* Firefox */
+}
+
+#currentM3u8UrlInput {
+  scrollbar-width: none;
+  /* Firefox */
 }
 
 /* Simple Error Content */
@@ -525,7 +538,8 @@ textarea, input[type="text"] {
   max-height: 120px;
   overflow-y: auto;
   overflow-x: hidden;
-  padding-right: 25px; /* Space for close button */
+  padding-right: 25px;
+  /* Space for close button */
   line-height: 1.5;
   font-size: 0.9rem;
   color: #000000;
@@ -602,7 +616,8 @@ textarea, input[type="text"] {
 .toggle-row {
   display: flex;
   align-items: center;
-  justify-content: space-between; /* Left button + right toggle */
+  justify-content: space-between;
+  /* Left button + right toggle */
   margin-bottom: 6px;
   padding: 4px 6px;
   border: #000000 0.7px solid;
@@ -618,7 +633,7 @@ textarea, input[type="text"] {
 } */
 
 /* Check Status Button (left side) */
-#checkStatusBtn {
+#checkAvailabilityBtn {
   background-color: #13356e;
   color: white;
   border: none;
@@ -630,7 +645,7 @@ textarea, input[type="text"] {
   transition: background-color 0.25s ease-in-out;
 }
 
-#checkStatusBtn:hover {
+#checkAvailabilityBtn:hover {
   background-color: #0056b3;
 }
 
@@ -686,11 +701,11 @@ textarea, input[type="text"] {
 }
 
 /* Checked state */
-.switch input:checked + .slider {
+.switch input:checked+.slider {
   background-color: #4caf50;
 }
 
-.switch input:checked + .slider::before {
+.switch input:checked+.slider::before {
   transform: translateX(14px);
 }
 
@@ -706,10 +721,74 @@ textarea, input[type="text"] {
 }
 
 .url-box[contenteditable="true"] {
-  caret-color: transparent;   /* Hide text cursor */
+  caret-color: transparent;
+  /* Hide text cursor */
   user-select: text;
 }
 
 .url-box[contenteditable="true"]:focus {
-  outline: 2px solid #007bff33; /* Light blue glow when focused */
+  outline: 2px solid #007bff33;
+  /* Light blue glow when focused */
+}
+
+/* Dropdown Clear Button */
+.dropdown-clear-btn {
+  position: absolute;
+  right: 25px;
+  top: 48%;
+  transform: translateY(-50%);
+  cursor: pointer;
+  font-size: 18px;
+  color: #999;
+  z-index: 10;
+  padding: 0 5px;
+  line-height: 1;
+  font-weight: 900;
+  transition: color 0.2s;
+}
+
+.dropdown-clear-btn:hover {
+  color: #dc3545;
+}
+
+/* Selected Language Chips */
+.selected-chips-container {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  margin-bottom: 10px;
+}
+
+.language-chip {
+  background-color: #e8f0fe;
+  color: #1a73e8;
+  padding: 4px 10px;
+  border-radius: 16px;
+  font-size: 0.85rem;
+  display: flex;
+  align-items: center;
+  font-weight: 500;
+  border: 1px solid #d2e3fc;
+}
+
+.chip-remove {
+  margin-left: 5px;
+  margin-bottom: 4px;
+  cursor: pointer;
+  font-weight: bold;
+  font-size: 14px;
+  color: #1a73e8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  transition: background-color 0.2s;
+}
+
+.chip-remove:hover {
+  background-color: rgba(26, 115, 232, 0.1);
+  color: #d93025;
 }
