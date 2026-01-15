@@ -39,8 +39,9 @@ import {
   initializeAllDropdowns,
   initializeDefaultValues,
   getSelectedValue,
+  setCurrentPlatform,
+  autoSelectWebsiteLanguage
 } from './js/modules/dropdowns.js';
-
 
 // ============ GLOBAL VARIABLES ============
 
@@ -71,9 +72,6 @@ const elements = {
 };
 
 
-
-
-
 function displayUi(platform, currentUrl = "") {
   const hide = ids => ids.forEach(id => { const el = document.getElementById(id); if (el) el.style.display = "none"; });
   const hideParent = ids => ids.forEach(id => { const el = document.getElementById(id); if (el?.parentElement) el.parentElement.style.display = "none"; });
@@ -102,21 +100,29 @@ function displayUi(platform, currentUrl = "") {
 
     // Hide initial UI sections
     hide(["screenshotSection", "sourceUrlContainer", "m3u8UrlContainer", "getUrlsBtn", "clearCurrentUrlBtn"]);
-    hideParent(["noteInput", "battingAppInput", "ddlInput1", "ddlInput2", "ddlInput3", "websiteLanguage"]);
+    hideParent(["noteInput", "battingAppInput", "ddlInput1", "ddlInput2", "ddlInput3"]);
+    // Show main UI sections
+    show(["part1", "part2", "youtube-section", "infringingUrlContainer"]);
 
-    // Caption Language dropdown (always shown)
-    toggleGroupDisplay('[data-dropdown="subtitleLanguage"]', true);
+    toggleGroupDisplay('[data-dropdown="websiteLanguage"]', false);
+    toggleGroupDisplay('[data-dropdown="searchEngine"]', false);  // Hide search engine input
+    toggleGroupDisplay('[data-dropdown="tvChannels"]', false);  // Hide TV Channels dropdown
 
     // Quality of Print dropdown
     const qualitySelector = '[data-dropdown="qualityOfPrint"]';
-    if (platform === "facebook") {
-      toggleGroupDisplay(qualitySelector, true, true);
-    } else if (platform === "instagram" || platform === "default") {
-      toggleGroupDisplay(qualitySelector, true, false);
-    }
 
-    // Show main UI sections
-    show(["part1", "part2", "youtube-section", "infringingUrlContainer"]);
+    if (platform === "facebook") {
+      toggleGroupDisplay('[data-dropdown="subtitleLanguage"]', true);
+      toggleGroupDisplay(qualitySelector, true, true);
+    } else if (platform === "instagram") {
+      toggleGroupDisplay(qualitySelector, true, false);
+      toggleGroupDisplay('[data-dropdown="subtitleLanguage"]', true);
+    }
+    // TV Channel dropdown logic
+    else if (platform === "youtube") {
+      toggleGroupDisplay('[data-dropdown="subtitleLanguage"]', false);
+      toggleGroupDisplay('[data-dropdown="tvChannels"]', true, false);
+    }
 
     // Fill current URL
     if (elements.currentInfringingUrlInput) {
@@ -133,16 +139,6 @@ function displayUi(platform, currentUrl = "") {
       srcLabel.innerHTML = 'Source URL<span style="color: red;">*</span>';
     }
 
-    // Hide search engine input
-    toggleGroupDisplay('[data-selected-id="1"]', false);
-
-    // TV Channel dropdown logic
-    if (platform === "youtube") {
-      toggleGroupDisplay('[data-dropdown="tvChannels"]', true, false);
-    } else {
-      toggleGroupDisplay('[data-dropdown="tvChannels"]', false, true);
-    }
-
   } else {           // DEFAULT STATE FOR OTHER PLATFORMS 
     toggleGroupDisplay('[data-dropdown="qualityOfPrint"]', true, false);
     show(["part1", "part2"]);
@@ -153,7 +149,6 @@ function displayUi(platform, currentUrl = "") {
 function toggleMediaScanButton(total, checked) {
   const submitButton = document.getElementById('sendToMediaScan');
   if (!submitButton) return;
-
 
   // When all URLs are checked, show the button
   if (total > 0 && total === checked) {
@@ -209,10 +204,8 @@ function exportFailedJobsToCSV(failedJobs) {
   showSuccess(`Exported ${failedJobs.length} failed URL(s) to CSV.`, 2500);
 }
 
-
 /**
- * Renders only pending URLs into the url-box, but counts all statuses.
- */
+ * Renders only pending URLs into the url-box, but counts all statuses.*/
 async function populateSimpleUrlList(urls = [], platform = "youtube") {
   const box = elements.youtubeUrlList;
   box.innerHTML = "";
@@ -359,10 +352,8 @@ async function populateSimpleUrlList(urls = [], platform = "youtube") {
 
   // ---- Update counts ----
   updateUrlCounts(total, pendingCount, checkedCount, failedCount);
-
   toggleMediaScanButton(total, checkedCount)
 }
-
 
 function updateUrlCounts(total, pending, checked, failed) {
   let counterBox = document.getElementById("urlCountBox");
@@ -417,7 +408,6 @@ function updateUrlCounts(total, pending, checked, failed) {
     }
   }
 }
-
 
 // ============ TOGGLE HANDLER ============
 async function setupToggle(activeUrl) {
@@ -522,15 +512,17 @@ async function setupToggle(activeUrl) {
       // document.getElementById('part1').style.display = "none"
       console.log(`here are the ${currentPage} urls.....`, urls);
       populateSimpleUrlList(urls, currentPage);
+
+      // Re-set platform when toggling (though logic might not change unless toggle switches context)
+      // setCurrentPlatform(currentPage); 
     }
   });
 }
 
 // ============ LOGIN & AUTHENTICATION ============
 
-/**
- * Check if user is logged in and load dropdown data
- */
+
+/*** Check if user is logged in and load dropdown data */
 async function checkLogin() {
   console.log("🔐 Checking login status...");
 
@@ -563,6 +555,9 @@ async function checkLogin() {
     else {
       displayUi('defaullt', activeUrl);
     }
+
+    // Set current platform for dropdown logic
+    setCurrentPlatform(currentPage);
 
     // Initialize dropdowns
     initializeAllDropdowns();
@@ -732,8 +727,6 @@ async function handlePasteInUrlBox(event) {
   event.target.innerText = "";
 }
 
-
-
 // ============ SCREENSHOT FUNCTIONALITY ============
 
 /**
@@ -742,7 +735,6 @@ async function handlePasteInUrlBox(event) {
 function getSystemTimeUTC() {
   return new Date().toUTCString() + " (UTC)";
 }
-
 
 /**
  * Capture screenshot with retry logic
@@ -813,7 +805,9 @@ async function getUrlsFromPage() {
         }
 
         // showing website language
-        if (elements.websiteLanguage) elements.websiteLanguage.value = savedUrls.language || "Unknown";
+        if (savedUrls.language && savedUrls.language !== "Unknown") {
+          autoSelectWebsiteLanguage(savedUrls.language);
+        }
 
         showSuccess("🔄 Restored your edited URLs!");
 
@@ -840,7 +834,9 @@ async function getUrlsFromPage() {
       const language = data.language || "Unknown";
 
       // showing website language
-      if (elements.websiteLanguage) elements.websiteLanguage.value = language || "Unknown";
+      if (language && language !== "Unknown") {
+        autoSelectWebsiteLanguage(language);
+      }
 
       if (m3u8 || ts) {
         console.log("✅ Using HLS/iframe-based streaming");
@@ -864,7 +860,6 @@ async function getUrlsFromPage() {
 
       // Sync DDL Index 1 with updated URLs
       syncDDLIndex1WithSourceUrls();
-
 
       if (sourceUrlValue !== elements.currentSourceUrlInput.value
         || m3u8UrlValue !== elements.currentM3u8UrlInput.value) {
@@ -1096,19 +1091,24 @@ function getFormData(platform = "default") {
     assetId: getSelectedValue('asset'),
     countryId: getSelectedValue('country'),
     infringementId: getSelectedValue('infringement'),
-    languageId: getSelectedValue('language'),
+    audioLanguageId: getSelectedValue('audioLanguage'),
     clientShare: getSelectedValue('clientShare'),
     keyword: document.getElementById('keywordInput')?.value || '',
+    season: document.getElementById('seasonInput')?.value || '',
+    episode: document.getElementById('episodeInput')?.value || '',
+
+
     // reportone: true || false,
     // screenshot: capturedScreenshotBase64 || '',
   };
+  console.log("formData---------------", getSelectedValue('audioLanguage'));
   // If YouTube or Facebook → return only the base data
   if (platform === "youtube") {
     if (istoggled) {
       return {
         ...formData,
         tvChannelId: getSelectedValue('tvChannels'),
-        subtitleLanguageId: getSelectedValue('subtitleLanguage'),
+        // subtitleLanguageId: getSelectedValue('subtitleLanguage'),
         urls: [document.getElementById('currentInfringingUrlInput')?.value || ''],
         singleSend: true
       };
@@ -1116,7 +1116,7 @@ function getFormData(platform = "default") {
       return {
         ...formData,
         tvChannelId: getSelectedValue('tvChannels'),
-        subtitleLanguageId: getSelectedValue('subtitleLanguage'),
+        // subtitleLanguageId: getSelectedValue('subtitleLanguage'),
         singleSend: false
       };
     }
@@ -1125,6 +1125,7 @@ function getFormData(platform = "default") {
     if (istoggled) {
       return {
         ...formData,
+        qualityOfPrintId: getSelectedValue('qualityOfPrint'),
         subtitleLanguageId: getSelectedValue('subtitleLanguage'),
         urls: [document.getElementById('currentInfringingUrlInput')?.value || ''],
         singleSend: true
@@ -1132,6 +1133,7 @@ function getFormData(platform = "default") {
     } else if (!istoggled) {
       return {
         ...formData,
+        qualityOfPrintId: getSelectedValue('qualityOfPrint'),
         subtitleLanguageId: getSelectedValue('subtitleLanguage'),
         singleSend: false
       };
@@ -1175,12 +1177,12 @@ function getFormData(platform = "default") {
     return {
       ...formData, // spread base fields
       tvChannelId: getSelectedValue('tvChannels'),
+      websiteLanguageId: getSelectedValue('websiteLanguage'),
       qualityOfPrintId: getSelectedValue('qualityOfPrint'),
       searchEngineId: getSelectedValue('searchEngine'),
       infringingUrl: document.getElementById('currentInfringingUrlInput')?.value || '',
       sourceUrl: isSourceValid ? sourceValue : isM3u8Valid ? m3u8Value : "",
       note: document.getElementById('noteInput')?.value || '',
-      battingAppInput: document.getElementById('battingAppInput')?.value || '',
       ddlIndex1: document.getElementById('ddlInput1')?.value || '',
       ddlIndex2: document.getElementById('ddlInput2')?.value || '',
       ddlIndex3: document.getElementById('ddlInput3')?.value || '',
@@ -1228,9 +1230,7 @@ function initializeDDLDomainExtraction() {
     }
   }
 
-  /**
-   * Check if we should show the domain extraction button
-   */
+  /*** Check if we should show the domain extraction button */
   function updateDDLButtonVisibility() {
     const infringingUrl = infringingUrlInput.value.trim();
     const hasValidUrl = infringingUrl &&
@@ -1285,7 +1285,6 @@ function initializeDDLDomainExtraction() {
 
 }
 
-
 // ============ MAIN INITIALIZATION ============
 
 /**
@@ -1310,7 +1309,6 @@ async function initializePopup() {
     // Setup word counters
     setupWordCounter('keywordInput', 50);
     setupWordCounter('noteInput', 50);
-    setupWordCounter('battingAppInput', 50);
 
     // // Load saved URLs for current tab
     // await loadSavedUrls();

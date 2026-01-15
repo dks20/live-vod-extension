@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Markscan Discovery & Screenshot Tool",
+  "name": "MediaScan Chrome Extension",
   "version": "1.0.0",
   "icons": {
     "16": "icons/logo16.png",

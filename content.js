@@ -116,7 +116,7 @@ async function addCaptureButtons() {
     const originalText = btn.textContent;
     const originalBackground = btn.style.background;
 
-      try {
+      try { 
           
         const response = await chrome.runtime.sendMessage(
           { type: "SAVE_JOB", url: videoUrl, platform: "youtube" }
@@ -135,19 +135,19 @@ async function addCaptureButtons() {
           console.error("❌ Error saving job:");
           btn.textContent = "Error!";
           btn.style.background = "#dc3545";
-        }
+        }    
 
         // Reset button after  seconds
-        setTimeout(() => {
+        setTimeout(() => { 
           btn.textContent = originalText;
-          btn.style.background = originalBackground;
+          btn.style.background = originalBackground;  
         }, 1000);
 
       } catch (error) {
           console.error("Error saving URL to local storage:", error);
           
           // --- Error Feedback ---
-          btn.textContent = "Error!";
+          btn.textContent = "Error!";    
           btn.style.background = "#dc3545"; // Darker red / Error red
 
           // Reset button after 1 seconds
@@ -157,14 +157,14 @@ async function addCaptureButtons() {
           }, 1000);
       }
     });
-  });
+  });    
 }
-
-
+              
+  
 
 // 👀 Observe YouTube DOM changes
 function observeYouTubeDOM() {
-  let timeoutId = null;
+  let timeoutId = null; 
 
   const observer = new MutationObserver(() => {
     // debounce — wait a bit before re-checking
@@ -176,16 +176,14 @@ function observeYouTubeDOM() {
 
   observer.observe(document.body, {
     childList: true,
-    subtree: true
+    subtree: true   
   });
-
+   
   console.log("🔍 YouTube MutationObserver started");
-}
+}   
 
 
-
-
-// // 1. Get the current list from storage
+          // // 1. Get the current list from storage
           // const result = await chrome.storage.local.get([storageKey]);
           
           // // 2. Initialize an empty array if it doesn't exist

@@ -6,7 +6,6 @@ import { cleanUrl } from "./js/utils/ui.js";
 import { openDB, addJob, jobExists, getAllJobs, getNextPendingJobs, deleteJob, updateJob } from "./js/utils/storage.js";
 
 // import {initYouTubeCaptureButtons} from "./content.js";
-
 // tabId -> {
 //   tabUrl: string|null,
 //   lastAny: string|null,
@@ -143,7 +142,8 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   tabIdToLatest.delete(tabId);
 });
 
-// ------------------- MESSAGE HANDLER (POPUP <-> BACKGROUND) -------------------
+// ------------------- MESSAGE HANDLER (POPUP <-> BACKGROUND) ----------------------------------------------------
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // Listen for the specific message from your popup script
   if (message.action === "getCurrentStream" && message.tabId) {
@@ -208,8 +208,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     return true;
   }
-
-
 
   // =============================================================================================================    
 
@@ -309,7 +307,7 @@ async function runBatchAutomation(platform = "youtube") {
         break;
       }
 
-      // console.log(`📦 Processing new batch of ${jobs.length} jobs...`,jobs);
+      console.log(`📦 Processing new batch of ${jobs.length} jobs...`, jobs);
       // await Promise.all(jobs.map(j => updateJob(j.url, platform, { status: "capturing" })));
 
       // 🖼 Capture screenshots
@@ -458,7 +456,7 @@ async function captureMidFrameScreenshot(sourceUrl, platform) {
     console.log("🎬 Capturing mid-frame screenshot for Facebook/Instagram video:", sourceUrl);
     try {
       await chrome.scripting.executeScript({
-        target: { tabId },
+        target: { tabId: tab.id },
         func: async () => {
           const delay = (ms) => new Promise(res => setTimeout(res, ms));
 
@@ -729,7 +727,7 @@ async function collectMediaInfo(tabId, initiator) {
 
   // 3) Merge into map
   const current = tabIdToLatest.get(tabId) || {
-    tabUrl: null, lastAny: null, m3u8: null, ts: null, flv: null, language: null, iframeSrc: null
+    tabUrl: null, lastAny: null, m3u8: null, ts: null, flv: null, language: null, iframeSrc: null, otherSourceUrl: null
   };
   if (tabUrl) current.tabUrl = tabUrl;
   if (language) current.language = language;
@@ -764,21 +762,44 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
     const tab = await chrome.tabs.get(activeInfo.tabId);
     if (!tab.url || !tab.url.includes("youtube.com")) return;
 
-    // Inject content script (if not already)
-    await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      files: ["content.js"]
-    });
-
-    // Then send the message
-    chrome.tabs.sendMessage(tab.id, { action: "youtube" });
+    // Try sending message first (script might be injected by manifest)
+    try {
+      await chrome.tabs.sendMessage(tab.id, { action: "youtube" });
+    } catch (err) {
+      // If message fails (e.g. "Receiving end does not exist"), script is missing. Inject it.
+      console.log("⚠️ Content script not ready, injecting...", err.message);
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        files: ["content.js"]
+      });
+      // Retry sending message
+      await chrome.tabs.sendMessage(tab.id, { action: "youtube" });
+    }
   } catch (err) {
-    console.error("⚠️ Error sending message to YouTube tab:", err);
+    console.error("⚠️ Error handling YouTube tab activation:", err);
   }
 });
 
+// chrome.tabs.onActivated.addListener(async (activeInfo) => {
+//   try {
+//     const tab = await chrome.tabs.get(activeInfo.tabId);
+//     if (!tab.url || !tab.url.includes("youtube.com")) return;
+
+//     // Inject content script 
+//     await chrome.scripting.executeScript({
+//       target: { tabId: tab.id },  
+//       files: ["content.js"]
+//     });
+
+//     // Then send the message 
+//     chrome.tabs.sendMessage(tab.id, { action: "youtube" });
+//   } catch (err) {
+//     console.error("⚠️ Error sending message to YouTube tab:", err);
+// });  
+
+
 // -------------------------------------------------------------
-// 🛑 Safety Mechanisms: Stop automation on user intervention
+// 🛑 Safety Mechanisms: Stop automation on user intervention  
 // -------------------------------------------------------------
 
 chrome.tabs.onRemoved.addListener((tabId) => {
@@ -796,3 +817,5 @@ chrome.tabs.onActivated.addListener((activeInfo) => {
     currentAutomationTabId = null;
   }
 });
+
+

@@ -10,11 +10,21 @@
 
 import { DROPDOWN_TYPES, CSS_CLASSES, SUCCESS_MESSAGES } from '../config.js';
 import { displaySuccessMessage, displayLoadingErrorMessage, hideLoadingMessage } from '../utils/ui.js';
-import { saveDropdownDefaults, loadDropdownDefaults, deleteDropdownDefaults, checkIsNagraClient } from '../utils/storage.js';
+import { saveDropdownDefaults, loadDropdownDefaults, deleteDropdownDefaults, checkIsNagraClient, deleteKeywordDefault } from '../utils/storage.js';
 import { fetchAssets } from '../../api.js';
 
 // Store dropdown container states (open/closed, selected values)
 const dropdownStates = {};
+
+let currentPlatform = 'default';
+
+/**
+ * Set current platform to determine dropdown behavior
+ */
+export function setCurrentPlatform(platform) {
+  currentPlatform = platform || 'default';
+  console.log(`Platform set to: ${currentPlatform}`);
+}
 
 // Store selected IDs for each dropdown type
 // Used to track what user has selected and for saving defaults
@@ -24,7 +34,7 @@ const selectedValues = {
   tvChannels: null,   // Selected TV channel ID
   searchEngine: null,
   country: null,       // Selected country ID
-  language: null,      // Selected language ID
+  audioLanguage: [],      // Selected language ID (Always Array)
   infringement: null,  // Selected infringement type ID
   clientShare: null,   // Selected client share (yes/no)
   qualityOfPrint: null,
@@ -32,9 +42,8 @@ const selectedValues = {
 };
 
 
-
 /**
- * Load dropdown data into all dropdowns
+ * Load dropdown data into all dropdowns 
  * Called when API data is received to populate all dropdown options
  */
 export function loadDropdownData(data) {
@@ -47,7 +56,8 @@ export function loadDropdownData(data) {
   populateDropdown(DROPDOWN_TYPES.TV_CHANNELS, data.channels || [], 'id', 'name');
   populateDropdown(DROPDOWN_TYPES.COUNTRY, data.countries || [], 'id', 'name');
   populateDropdown(DROPDOWN_TYPES.INFRINGEMENT, data.infringementtypes || [], 'id', 'name');
-  populateDropdown(DROPDOWN_TYPES.LANGUAGE, data.languages || [], 'id', 'name');
+  populateDropdown(DROPDOWN_TYPES.AUDIO_LANGUAGE, data.languages || [], 'id', 'name');
+  populateDropdown(DROPDOWN_TYPES.WEBSITE_LANGUAGE, data.languages || [], 'id', 'name');
   populateDropdown(DROPDOWN_TYPES.PRINT_QUALITY, data.qualityofprints || [], 'id', 'name');
   populateDropdown(DROPDOWN_TYPES.SUBTITLE_LANGUAGE, data.languages || [], 'id', 'name');
 
@@ -88,7 +98,7 @@ function initializeDropdownContainer(container, type) {
   // Store dropdown state
   dropdownStates[type] = {
     container, input, content, searchBox, itemsContainer, caret, inputGroup, clearBtn,
-    selectedId: null, selectedLabel: null, isOpen: false
+    selectedId: null, selectedLabel: null, isOpen: false, items: [] // Added items storage
   };
 
   // console.log("dropdownStates---------------", dropdownStates);
@@ -173,15 +183,23 @@ async function selectDropdownItem(type, id, label) {
   const state = dropdownStates[type];
   if (!state) return;
 
-  // Handle Multi-Select for Subtitle Language
-  if (type === DROPDOWN_TYPES.SUBTITLE_LANGUAGE) {
+  // Handle Multi-Select for Subtitle Language OR Audio Language (only on Default platform)
+  if (type === DROPDOWN_TYPES.SUBTITLE_LANGUAGE ||
+    (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && currentPlatform === 'default')) {
+
+    // Ensure array for audioLanguage if switching from single select
+    if (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && !Array.isArray(selectedValues[type])) {
+      selectedValues[type] = selectedValues[type] ? [selectedValues[type]] : [];
+    }
+
     const index = selectedValues[type].indexOf(id);
+    const maxSelection = type === DROPDOWN_TYPES.AUDIO_LANGUAGE ? 4 : 5; // 4 for Audio, 5 for Subtitle
 
     if (index === -1) {
       // Check limit
-      if (selectedValues[type].length >= 5) {
+      if (selectedValues[type].length >= maxSelection) {
         // Optional: Show a toast or alert
-        // alert("You can select up to 5 languages.");
+        // alert(`You can select up to ${maxSelection} languages.`);
         return;
       }
       selectedValues[type].push(id);
@@ -220,9 +238,13 @@ async function selectDropdownItem(type, id, label) {
   updateDropdownLabelState(type);
 
   // Update global selected values
-  selectedValues[type] = id;
-
-  console.log(`Selected ${type}: ${label} (ID: ${id})`);
+  if (type === DROPDOWN_TYPES.AUDIO_LANGUAGE) {
+    selectedValues[type] = [id]; // Always store as array
+    console.log(`Selected ${type} (Single-Array): ${label} (ID: ${id})`);
+  } else {
+    selectedValues[type] = id;
+    console.log(`Selected ${type}: ${label} (ID: ${id})`);
+  }
 
   // Handle special cases
   if (type === DROPDOWN_TYPES.CLIENT) {
@@ -281,7 +303,99 @@ function populateDropdown(type, items, valueField, labelField) {
     return `<div class="${CSS_CLASSES.DROPDOWN_ITEM} ${selectedClass}" data-value="${item[valueField]}">${item[labelField]}</div>`;
   }).join('');
 
+  state.items = items || []; // Store raw items for fast access
   state.itemsContainer.innerHTML = html;
+}
+
+/**
+ * Auto-select Website Language based on scraped text
+ * Uses fuzzy matching and Intl.DisplayNames
+ */
+export function autoSelectWebsiteLanguage(scrapedInput) {
+  if (!scrapedInput) return false;
+
+  const type = DROPDOWN_TYPES.WEBSITE_LANGUAGE;
+  const state = dropdownStates[type];
+
+  if (!state || !state.items || state.items.length === 0) {
+    console.warn("Website Language dropdown not ready or empty");
+    return false;
+  }
+
+  console.log(`🔍 [Language Method] Auto-selecting for input: "${scrapedInput}"`);
+
+  // 1. Normalize Input
+  let searchTerms = [scrapedInput.toLowerCase()];
+
+  // Try to convert code to full name (e.g., "pt-BR" -> "Portuguese (Brazil)")
+  try {
+    if (typeof Intl?.DisplayNames === 'function') {
+      const dn = new Intl.DisplayNames(['en'], { type: 'language' });
+      const fullName = dn.of(scrapedInput);
+      console.log(`   ➜ Intl Converted "${scrapedInput}" to name: "${fullName}"`);
+
+      if (fullName && fullName.toLowerCase() !== searchTerms[0]) {
+        searchTerms.push(fullName.toLowerCase());
+
+        // Also add base name (e.g., "Portuguese" from "Portuguese (Brazil)")
+        if (fullName.includes("(") || fullName.includes("-")) {
+          // Split by common separators and take first part
+          const baseName = fullName.split(/[(-]/)[0].trim().toLowerCase();
+          console.log(`   ➜ Extracted base name: "${baseName}"`);
+          if (baseName && baseName !== searchTerms[0]) {
+            searchTerms.push(baseName);
+          }
+        }
+      }
+    }
+  } catch (e) {
+    console.log("   ⚠️ Intl conversion failed, using raw input only", e);
+  }
+
+  console.log("   📋 Generated Search Terms:", searchTerms);
+  console.log(`   📋 Checking against ${state.items.length} dropdown items...`);
+
+  // 2. Find Match
+  let match = null;
+
+  // Iterate safely through stored items
+  for (const term of searchTerms) {
+    console.log(`   🔎 Trying to match term: "${term}"`);
+
+    // Strategy A: Exact Name Match
+    match = state.items.find(item => item.name.toLowerCase() === term);
+    if (match) {
+      console.log(`     ✅ Exact match found: "${match.name}" (ID: ${match.id})`);
+      break;
+    }
+
+    // Strategy B: Item "starts with" term (e.g. term "Portuguese" matches "Portuguese (Brazil)")
+    match = state.items.find(item => item.name.toLowerCase().startsWith(term));
+    if (match) {
+      console.log(`     ✅ 'Starts with' match found: "${match.name}" (ID: ${match.id})`);
+      break;
+    }
+
+    // Strategy C: Term contains item name (e.g. "English (US)" matches "English")
+    match = state.items.find(item => term.includes(item.name.toLowerCase()));
+    if (match) {
+      console.log(`     ✅ 'Contains' match found: "${match.name}" (ID: ${match.id})`);
+      break;
+    }
+  }
+
+  // 3. Select logic
+  if (match) {
+    console.log(`   🎯 FINAL SELECTION: ${match.name}`);
+    setDropdownSelection(type, match.id, match.name);
+    selectedValues[type] = match.id; // Update global store
+    return true;
+  } else {
+    console.warn(`   ❌ No matching language found for: ${scrapedInput}`);
+    // Optional: Set input value to show what was found (readonly might block this, but we can try)
+    // state.input.value = scrapedInput + " (Unknown)";
+    return false;
+  }
 }
 
 /**
@@ -299,12 +413,21 @@ function clearDropdownSelection(type) {
   state.input.removeAttribute('data-value');
   state.searchBox.value = '';
 
-  // Handle Multi-Select Clear
-  if (type === DROPDOWN_TYPES.SUBTITLE_LANGUAGE) {
+  // Handle Multi-Select Clear or Audio Language Clear (Always Array)
+  if (type === DROPDOWN_TYPES.SUBTITLE_LANGUAGE || type === DROPDOWN_TYPES.AUDIO_LANGUAGE) {
     selectedValues[type] = [];
     const selectedItems = state.itemsContainer.querySelectorAll('.dropdown-item.selected');
     selectedItems.forEach(el => el.classList.remove('selected'));
-    renderSelectedLanguageChips(type);
+
+    // Only render chips for multi-select capable ones IF needed, 
+    // but for single-mode Audio, we rely on standard UI (cleared input).
+    // If we are in 'default' mode for Audio, chips might be relevant depending on previous logic.
+    // However, clearDropdownSelection typically wipes everything.
+
+    if (type === DROPDOWN_TYPES.SUBTITLE_LANGUAGE ||
+      (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && currentPlatform === 'default')) {
+      renderSelectedLanguageChips(type);
+    }
   } else {
     selectedValues[type] = null;
   }
@@ -492,6 +615,23 @@ export async function initializeDefaultValues() {
     Object.entries(dropdownStates).forEach(([type, state]) => {
       // Skip subtitle language from defaults
       if (type === DROPDOWN_TYPES.SUBTITLE_LANGUAGE) return;
+      if (type === DROPDOWN_TYPES.WEBSITE_LANGUAGE) return;
+
+      // Special handling for Audio Language on Default Platform (Multiselect)
+      // Save only the FIRST selected item as default
+      if (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && Array.isArray(selectedValues[type])) {
+        if (selectedValues[type].length > 0) {
+          const firstId = selectedValues[type][0];
+          // Find the label for this ID
+          const item = state.itemsContainer.querySelector(`[data-value="${firstId}"]`);
+          const firstLabel = item ? item.textContent : firstId;
+
+          defaultData.ids[type] = firstId;
+          defaultData.labels[type] = firstLabel;
+          console.log(`💾 Saving first audio language as default: ${firstLabel} (${firstId})`);
+        }
+        return;
+      }
 
       if (state?.selectedId && state?.selectedLabel) {
         defaultData.ids[type] = state.selectedId;
@@ -520,7 +660,13 @@ export async function initializeDefaultValues() {
         const label = savedDefaults.labels[type];
         if (state && id && label) {
           setDropdownSelection(type, id, label);
-          selectedValues[type] = id;
+
+          // Force Array for Audio Language
+          if (type === DROPDOWN_TYPES.AUDIO_LANGUAGE) {
+            selectedValues[type] = [id];
+          } else {
+            selectedValues[type] = id;
+          }
         }
       });
       // Special handling for client selection - load assets if client is selected

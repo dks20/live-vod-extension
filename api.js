@@ -165,13 +165,16 @@ export async function submitDiscoveryData(formData, screenshotBase64, currentPag
 
     // Add all form data
     Object.entries(formData).forEach(([key, value]) => {
-      console.log("key :", key, "value :", value);
-
-      submitData.append(key, value);
+      if (Array.isArray(value)) {
+        value.forEach(v => submitData.append(key, v));
+      } else {
+        if (value !== null && value !== undefined) {
+          submitData.append(key, value);
+        }
+      }
     });
 
     console.log("📤 Submitting discovery data...", submitData);
-
     var response = null;
 
     if (currentPage == "youtube" || currentPage == "facebook" || currentPage == "instagram") {
@@ -183,14 +186,11 @@ export async function submitDiscoveryData(formData, screenshotBase64, currentPag
       const result = await response.json();
       console.log("📩 Backend Response:", result);
       if (response.ok) {
-        console.log("result>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>", result.data);
-
         if (result.data.successUrls && result.data.successUrls.length > 0) {
           return {
             success: true,
           };
         } else if (result.data.failedURLs && result.data.failedURLs.length > 0) {
-          console.log("result>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>");
           console.log("result.data.failedURLs", [...result.data.failedURLs, `added: ${result.data.successUrls.length} URLs`]);
           return {
             success: false,
@@ -256,14 +256,15 @@ export const saveURLsToServer = async (formData, platform) => {
   const submitData = new FormData();
 
   Object.entries(formData).forEach(([key, value]) => {
-    if (key === "urls" && Array.isArray(value)) {
-      // ✅ Append each URL separately as urls[]
-      value.forEach((url) => {
-        submitData.append("urls", url);
-      });
+    if (Array.isArray(value)) {
+      value.forEach(v => submitData.append(key, v));
+
     } else {
       // ✅ Append normal fields (string, boolean, etc.)
-      submitData.append(key, value);
+      // Skip null or undefined values (Omitting them)
+      if (value !== null && value !== undefined) {
+        submitData.append(key, value);
+      }
     }
   });
 
@@ -275,7 +276,7 @@ export const saveURLsToServer = async (formData, platform) => {
   console.log("Uploading file to server....................", submitData.urls);
   try {
     const response = await fetch(`https://${API_ENDPOINT}/api/saveURLs/${platform}`, {
-      // const response = await fetch("https://webhook.site/d31711bc-879a-4056-9e3c-e6142115f170",{
+      // const response = await fetch("https://webhook.site/6094635d-6d29-4113-9629-36cdf9de5e5b", {
       method: 'POST',
       body: submitData
     });

@@ -7,12 +7,12 @@
 // Required form fields for validation
 export const REQUIRED_FORM_FIELDS_FOR_SPORTS = [
   'userId', 'clientId', 'assetId', 'tvChannelId', 'countryId',
-  'searchEngineId', 'languageId', 'infringementId', 'clientShare',
+  'searchEngineId', 'audioLanguageId', 'infringementId', 'clientShare',
   'infringingUrl', 'sourceUrl', 'keyword'
 ];
-export const REQUIRED_FORM_FIELDS_FOR_YOUTUBE = [
+export const REQUIRED_FORM_FIELDS_FOR_SOCIALMEDIA = [
   'userId', 'clientId', 'assetId', 'countryId',
-  'languageId', 'infringementId', 'clientShare',
+  'audioLanguageId', 'infringementId', 'clientShare',
   'keyword'
 ];
 
@@ -29,7 +29,8 @@ export const DROPDOWN_TYPES = {
   TV_CHANNELS: 'tvChannels', // TV channels dropdown
   SEARCH_ENGINE: 'searchEngine',
   COUNTRY: 'country',         // Country selection dropdown
-  LANGUAGE: 'language',       // Language selection dropdown
+  AUDIO_LANGUAGE: 'audioLanguage',       // Language selection dropdown
+  WEBSITE_LANGUAGE: 'websiteLanguage',
   INFRINGEMENT: 'infringement', // Infringement type dropdown
   CLIENT_SHARE: 'clientShare', // Client share (Yes/No) dropdown
   PRINT_QUALITY: 'qualityOfPrint',

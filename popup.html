@@ -18,7 +18,7 @@
       <div style="display: flex; align-items: center;">
         <img src="icons/ipHouseLogo.png" height="20" width="90" />
         <div style="color: #0d244b; margin-left: 10px; font-size: 1.1rem; font-weight: bold; margin-top: 6px;">
-          Discovery & Screenshot Capture Tool
+          MediaScan Chrome Extension
         </div>
       </div>
 
@@ -97,7 +97,6 @@
         </button>
       </div>
 
-
       <!-- Dropdown Grid -->
       <div class="dropdown-grid" id="dropdown-grid">
         <!-- Client -->
@@ -125,7 +124,6 @@
             </div>
           </div>
         </div>
-
 
         <!-- Country -->
         <div class="input-group">
@@ -180,9 +178,9 @@
           </div>
         </div>
 
-        <!-- Language -->
+        <!-- Audio Language -->
         <div class="input-group">
-          <div class="dropdown-container" data-dropdown="language">
+          <div class="dropdown-container" data-dropdown="audioLanguage">
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
             <label class="user-label">Select Audio Language<span style="color: red; margin-left: 2px;">*</span></label>
             <div class="dropdown-caret"></div>
@@ -226,7 +224,6 @@
           </div>
         </div>
 
-
         <!-- Subtitle language -->
         <div class="input-group" style="display: none;">
           <div class="dropdown-container" data-dropdown="subtitleLanguage">
@@ -256,17 +253,26 @@
             </div>
           </div>
         </div>
+
+        <div class="input-group">
+          <div class="dropdown-container" data-dropdown="websiteLanguage">
+            <input type="text" class="input dropdown-input" autocomplete="off" readonly>
+            <label class="user-label">Select Website Language</label>
+            <div class="dropdown-caret"></div>
+            <span class="dropdown-clear-btn" style="display:none;">&times;</span>
+            <div class="dropdown-content">
+              <div class="search-container"><input type="text" class="search-box" placeholder="Search languages...">
+              </div>
+              <div class="dropdown-items"></div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- Selected Languages Chips -->
       <div id="selected-languages-container" class="selected-chips-container"></div>
 
       <!-- Text Fields -->
-
-      <div class="input-group text-field" style="margin-top: 12px;">
-        <input id="websiteLanguage" class="input text-input" />
-        <label class="user-label">Website Language</label>
-      </div>
 
       <div class="input-group text-field" style="margin-top: 12px; position: relative;">
         <textarea id="keywordInput" class="input text-input" rows="1"></textarea>
@@ -278,15 +284,24 @@
         </button>
       </div>
 
-      <div class="input-group text-field" style="margin-top: 12px;">
+      <div style="display: flex; gap: 12px;">
+        <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
+          <textarea id="seasonInput" class="input text-input" rows="2"></textarea>
+          <label class="user-label">Season <span class="word-limit">(0 / 50 words)</span></label>
+        </div>
+
+        <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
+          <textarea id="episodeInput" class="input text-input" rows="2"></textarea>
+          <label class="user-label">Episode <span class="word-limit">(0 / 50 words)</span></label>
+        </div>
+      </div>
+
+
+      <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
         <textarea id="noteInput" class="input text-input" rows="2"></textarea>
         <label class="user-label">Note <span class="word-limit">(0 / 50 words)</span></label>
       </div>
 
-      <div class="input-group text-field" style="margin-top: 12px;">
-        <textarea id="battingAppInput" class="input text-input" rows="1"></textarea>
-        <label class="user-label">Batting App Name<span class="word-limit">(0 / 50 words)</span></label>
-      </div>
 
       <div class="input-group text-field" style="margin-top: 12px; position: relative;">
         <input id="ddlInput1" class="input text-input" />
@@ -297,14 +312,16 @@
         </button>
       </div>
 
-      <div class="input-group text-field" style="margin-top: 12px;">
-        <input id="ddlInput2" class="input text-input" type="url" />
-        <label class="user-label">DDL Index 2</label>
-      </div>
+      <div style="display: flex; gap: 12px;">
+        <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
+          <input id="ddlInput2" class="input text-input" type="url" />
+          <label class="user-label">DDL Index 2</label>
+        </div>
 
-      <div class="input-group text-field" style="margin-top: 12px;">
-        <input id="ddlInput3" class="input text-input" type="url" />
-        <label class="user-label">DDL Index 3</label>
+        <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
+          <input id="ddlInput3" class="input text-input" type="url" />
+          <label class="user-label">DDL Index 3</label>
+        </div>
       </div>
 
       <!-- YouTube Container -->
@@ -331,20 +348,18 @@
       <!-- Screenshot -->
       <!-- <h3 style="margin-top:20px;">Current Tab Screenshot</h3>
       <img id="screenshotPreview" style="max-width:100%; display:none;" /> -->
-      <div id="screenshotSection">
+      <div id="screenshotSection" style="margin-top: 10px; width: 100%;">
         <h3>Current Tab Screenshot</h3>
         <img id="screenshotPreview" style="margin-top: 5px; max-width:100%; display:none;" />
       </div>
 
-
       <!-- Save Button -->
-      <div style="margin-top: 20px; border-top: 1px solid #e9ecef; padding-top: 12px;">
+      <div style="margin-top: 15px; border-top: 1px solid #e9ecef; padding-top: 12px;">
         <button class="btn btn-primary" id="sendToMediaScan" style="width: 100%;">Send To Mediascan</button>
       </div>
     </div>
 
   </div>
-
 
   <!-- Main application - ES6 Modules -->
   <script type="module" src="popup.js"></script>

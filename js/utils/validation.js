@@ -8,7 +8,7 @@
  * - Client-specific validation rules
  */
 
-import { REQUIRED_FORM_FIELDS_FOR_SPORTS, REQUIRED_FORM_FIELDS_FOR_YOUTUBE, INVALID_SOURCE_URL_VALUES } from '../config.js';
+import { REQUIRED_FORM_FIELDS_FOR_SPORTS, REQUIRED_FORM_FIELDS_FOR_SOCIALMEDIA, INVALID_SOURCE_URL_VALUES } from '../config.js';
 import { checkIsNagraClient } from './storage.js';
 
 /**
@@ -89,7 +89,7 @@ export async function validateFormData(formData, platform = "default") {
         missingFields.push('qualityOfPrintId');
       }
     }
-    for (const field of REQUIRED_FORM_FIELDS_FOR_YOUTUBE) {
+    for (const field of REQUIRED_FORM_FIELDS_FOR_SOCIALMEDIA) {
       console.log("--------------", field)
       if (!formData[field] || formData[field].toString().trim() === "") {
         missingFields.push(field);
@@ -153,7 +153,6 @@ export async function validateFormData(formData, platform = "default") {
     missingFields,
     invalidFields
   };
-
 }
 
 /**
