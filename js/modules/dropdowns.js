@@ -16,13 +16,13 @@ import { fetchAssets } from '../../api.js';
 // Store dropdown container states (open/closed, selected values)
 const dropdownStates = {};
 
-let currentPlatform = 'default';
+let currentPlatform = 'vod';
 
 /**
  * Set current platform to determine dropdown behavior
  */
 export function setCurrentPlatform(platform) {
-  currentPlatform = platform || 'default';
+  currentPlatform = platform || 'vod';
   console.log(`Platform set to: ${currentPlatform}`);
 }
 
@@ -183,9 +183,9 @@ async function selectDropdownItem(type, id, label) {
   const state = dropdownStates[type];
   if (!state) return;
 
-  // Handle Multi-Select for Subtitle Language OR Audio Language (only on Default platform)
+  // Handle Multi-Select for Subtitle Language OR Audio Language (only on vod/live)
   if (type === DROPDOWN_TYPES.SUBTITLE_LANGUAGE ||
-    (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && currentPlatform === 'default')) {
+    (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && (currentPlatform === 'vod' || currentPlatform === 'live'))) {
 
     // Ensure array for audioLanguage if switching from single select
     if (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && !Array.isArray(selectedValues[type])) {
@@ -425,7 +425,7 @@ function clearDropdownSelection(type) {
     // However, clearDropdownSelection typically wipes everything.
 
     if (type === DROPDOWN_TYPES.SUBTITLE_LANGUAGE ||
-      (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && currentPlatform === 'default')) {
+      (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && (currentPlatform === 'vod' || currentPlatform === 'live'))) {
       renderSelectedLanguageChips(type);
     }
   } else {
@@ -495,14 +495,25 @@ function showAllDropdownItems(type) {
 /**
  * Update dropdown label and styling state
  */
+/**
+ * Update dropdown label and styling state
+ */
 function updateDropdownLabelState(type) {
   const state = dropdownStates[type];
   if (!state) return;
 
   const hasValue = !!state.input.value?.trim();
+  const isRequired = state.input.hasAttribute('required');
 
   state.input.classList.toggle(CSS_CLASSES.HAS_VALUE, hasValue);
-  state.input.classList.toggle(CSS_CLASSES.EMPTY, !hasValue);
+
+  // Only show error (empty class) if field is required and empty
+  if (isRequired && !hasValue) {
+    state.input.classList.add(CSS_CLASSES.EMPTY);
+  } else {
+    state.input.classList.remove(CSS_CLASSES.EMPTY);
+  }
+
   state.input.classList.add(CSS_CLASSES.LABEL_UP);
   state.inputGroup.classList.toggle(CSS_CLASSES.HAS_VALUE, hasValue);
 
@@ -510,6 +521,15 @@ function updateDropdownLabelState(type) {
   if (state.clearBtn) {
     state.clearBtn.style.display = hasValue ? 'block' : 'none';
   }
+}
+
+/**
+ * Refresh styles for all dropdowns (useful when required attributes change)
+ */
+export function refreshAllDropdownStyles() {
+  Object.keys(dropdownStates).forEach(type => {
+    updateDropdownLabelState(type);
+  });
 }
 
 /**

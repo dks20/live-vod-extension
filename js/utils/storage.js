@@ -269,7 +269,6 @@ export async function convertBase64ToBlob(base64, mimeType = "image/jpeg", quali
   }
 }
 
-
 //  Simple check function
 // Check if a client is a Nagra client
 export async function checkIsNagraClient(clientId) {
@@ -283,7 +282,6 @@ export async function checkIsNagraClient(clientId) {
   // Return the boolean or false if client not found
   return client ? client.isNagraClient : false;
 }
-
 
 // ===================================IndexedDb Config================================
 

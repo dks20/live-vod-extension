@@ -78,7 +78,7 @@ function isValidUrlOrDomain(text) {
  * @returns {Array} returns.missingFields - List of missing required fields
  * @returns {Array} returns.invalidFields - List of fields with validation errors
  */
-export async function validateFormData(formData, platform = "default") {
+export async function validateFormData(formData, platform = "vod") {
   const missingFields = [];
   const invalidFields = [];
 
@@ -96,10 +96,13 @@ export async function validateFormData(formData, platform = "default") {
       }
     }
   }
-  else if (platform === "default") {
+  else if (platform === "vod" || platform === "live") {
     console.log("Validating for Sports platform");
     // Step 1: Check all required fields are present and not empty
     for (const field of REQUIRED_FORM_FIELDS_FOR_SPORTS) {
+      if (field === "tvChannelId" && platform === "vod") {
+        continue;
+      }
       if (!formData[field] || formData[field].toString().trim() === "") {
         missingFields.push(field);
       }

@@ -40,12 +40,13 @@ import {
   initializeDefaultValues,
   getSelectedValue,
   setCurrentPlatform,
-  autoSelectWebsiteLanguage
+  autoSelectWebsiteLanguage,
+  refreshAllDropdownStyles
 } from './js/modules/dropdowns.js';
 
 // ============ GLOBAL VARIABLES ============
 
-let currentPage = "default"
+let currentPage = "vod"
 let istoggled = false; // Toggle state for reporting one/all URLs
 let userId = null;  // Current user ID from login
 let capturedScreenshotBase64 = null; // Base64 encoded screenshot captured from content script
@@ -69,6 +70,9 @@ const elements = {
   youtubeUrlList: document.getElementById("youtube-url-list"),
   toggle: document.getElementById("uploadToggle"),
   toggleLabel: document.getElementById("toggle-label"),
+  liveVodToggle: document.getElementById("liveVodToggle"),
+  liveVodLabel: document.getElementById("liveVodLabel"),
+  liveVodContainer: document.getElementById("liveVodContainer"),
 };
 
 
@@ -95,8 +99,9 @@ function displayUi(platform, currentUrl = "") {
 
   // --------------------------------------------------
   // MAIN LOGIC FOR YOUTUBE / FACEBOOK / INSTAGRAM
-  // ------------------------------------------------
+  // --------------------------------------------------
   if (["youtube", "facebook", "instagram"].includes(platform)) {
+    if (elements.liveVodContainer) elements.liveVodContainer.style.display = "none";
 
     // Hide initial UI sections
     hide(["screenshotSection", "sourceUrlContainer", "m3u8UrlContainer", "getUrlsBtn", "clearCurrentUrlBtn"]);
@@ -106,7 +111,7 @@ function displayUi(platform, currentUrl = "") {
 
     toggleGroupDisplay('[data-dropdown="websiteLanguage"]', false);
     toggleGroupDisplay('[data-dropdown="searchEngine"]', false);  // Hide search engine input
-    toggleGroupDisplay('[data-dropdown="tvChannels"]', false);  // Hide TV Channels dropdown
+    toggleGroupDisplay('[data-dropdown="tvChannels"]', true, false);  // Show non mandatory TV Channels dropdown
 
     // Quality of Print dropdown
     const qualitySelector = '[data-dropdown="qualityOfPrint"]';
@@ -117,11 +122,11 @@ function displayUi(platform, currentUrl = "") {
     } else if (platform === "instagram") {
       toggleGroupDisplay(qualitySelector, true, false);
       toggleGroupDisplay('[data-dropdown="subtitleLanguage"]', true);
+      toggleGroupDisplay('[data-dropdown="tvChannels"]', false);
     }
     // TV Channel dropdown logic
     else if (platform === "youtube") {
       toggleGroupDisplay('[data-dropdown="subtitleLanguage"]', false);
-      toggleGroupDisplay('[data-dropdown="tvChannels"]', true, false);
     }
 
     // Fill current URL
@@ -140,9 +145,16 @@ function displayUi(platform, currentUrl = "") {
     }
 
   } else {           // DEFAULT STATE FOR OTHER PLATFORMS 
+    // Show live vod toggle for other platforms
+    if (elements.liveVodContainer) elements.liveVodContainer.style.display = "flex";
+
     toggleGroupDisplay('[data-dropdown="qualityOfPrint"]', true, false);
+    toggleGroupDisplay('[data-dropdown="tvChannels"]', true, platform === "live" ? true : false);
     show(["part1", "part2"]);
   }
+
+  // Reorder dropdowns based on mandatory status
+  reorderDropdowns();
 }
 
 
@@ -955,7 +967,7 @@ export async function refreshScreenshot() {
     }
 
     // Decide overlay text based on currentPage
-    if (currentPage === "default") {
+    if (currentPage === "vod" || currentPage === "live") {
       // Single URL inputs now
       const sourceUrlInput = document.getElementById("currentSourceUrlInput");
       const sourceUrlValue = sourceUrlInput ? sourceUrlInput.value : "";
@@ -1083,7 +1095,7 @@ async function submitForm(capturedScreenshotBase64) {
 /**
 * Get form data from all inputs
 */
-function getFormData(platform = "default") {
+function getFormData(platform = "vod") {
 
   const formData = {
     userId: userId,
@@ -1158,7 +1170,7 @@ function getFormData(platform = "default") {
     }
   }
   // Otherwise (default or others) → add extra fields
-  if (platform === "default") {
+  if (platform === "vod" || platform === "live") {
 
     const m3u8Value = elements.currentM3u8UrlInput.value.trim();
     const sourceValue = getSelectedSourceUrl();
@@ -1346,7 +1358,8 @@ function setupFeatureListeners() {
   setupUrlListeners();
   setupKeywordListeners();
   setupFormListeners();
-  setupEditButtons()
+  setupEditButtons();
+  setupLiveVodListener();
 }
 
 /**
@@ -1396,7 +1409,7 @@ function setupKeywordListeners() {
 function setupFormListeners() {
   // Submit button
   const submitBtn = document.getElementById('sendToMediaScan');
-  if (submitBtn && currentPage === "default") {
+  if (submitBtn && (currentPage === "vod" || currentPage === "live")) {
     submitBtn.addEventListener('click', () => submitForm(capturedScreenshotBase64));
   }
   else if (submitBtn && (currentPage === "youtube" || currentPage === "facebook" || currentPage === "instagram")) {
@@ -1541,6 +1554,31 @@ function createEditButtonHandler(button, input, label) {
   });
 }
 
+/**
+ * Setup Live/VOD Toggle Listener
+ */
+function setupLiveVodListener() {
+  const { liveVodToggle, liveVodLabel } = elements;
+  if (!liveVodToggle || !liveVodLabel) return;
+
+  liveVodToggle.addEventListener('change', () => {
+    if (liveVodToggle.checked) {
+      liveVodLabel.textContent = "LIVE";
+      liveVodLabel.style.color = "#ff0000"; // Optional: make text red too
+      currentPage = "live"
+      setCurrentPlatform("live");
+      displayUi("live", "")
+    } else {
+      liveVodLabel.textContent = "VOD";
+      liveVodLabel.style.color = "#333";
+      currentPage = "vod"
+      setCurrentPlatform("vod");
+      displayUi("vod", "")
+    }
+    refreshAllDropdownStyles();
+  });
+}
+
 // ============ KEYWORD DEFAULT FUNCTIONALITY ============
 
 /**
@@ -1649,3 +1687,48 @@ async function setupKeywordDefault() {
 
 // Initialize when DOM is ready
 document.addEventListener('DOMContentLoaded', initializePopup);
+
+// ============ UI REORDERING ============
+
+/**
+ * Reorder dropdowns: Mandatory -> Main Grid, Optional -> Non-Mandatory Section
+ */
+function reorderDropdowns() {
+  const mainGrid = document.getElementById('dropdown-grid');
+  const nonMandatoryGrid = document.getElementById('non-mandatory-grid');
+  const nonMandatorySection = document.getElementById('non-mandatory-section');
+
+  if (!mainGrid || !nonMandatoryGrid || !nonMandatorySection) return;
+
+  // Get all dropdown containers
+  const dropdownContainers = document.querySelectorAll('.dropdown-container');
+
+  dropdownContainers.forEach(container => {
+    // Find the parent input-group (the element to move)
+    const inputGroup = container.closest('.input-group');
+    if (!inputGroup) return;
+
+    // Check if the input is required
+    const input = container.querySelector('input');
+    const isRequired = input && input.hasAttribute('required');
+
+    // Move to appropriate container
+    if (isRequired) {
+      if (inputGroup.parentElement !== mainGrid) {
+        mainGrid.appendChild(inputGroup);
+      }
+    } else {
+      if (inputGroup.parentElement !== nonMandatoryGrid) {
+        nonMandatoryGrid.appendChild(inputGroup);
+      }
+    }
+  });
+
+  // Toggle visibility of Non-Mandatory Section based on visible children
+  let visibleCount = 0;
+  Array.from(nonMandatoryGrid.children).forEach(child => {
+    if (child.style.display !== 'none') visibleCount++;
+  });
+
+  nonMandatorySection.style.display = visibleCount > 0 ? 'block' : 'none';
+}

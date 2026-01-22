@@ -23,12 +23,26 @@ let automationRunning = false;
 let currentAutomationTabId = null; // 👈 Track the automation tab globally
 
 // Case-insensitive regex for m3u8, ts, flv network requests
-const mediaRegex = /^(https?:\/\/[^#?]*\.(m3u8|ts|flv|mp4))(?:[#?].*)?$/i;
+// Case-insensitive regex for m3u8, ts, flv network requests and common obfuscated paths
+const mediaRegex = /https?:\/\/.*(?:\.(m3u8|ts|flv|mp4)|[\/=](m3u8|ts|flv|mp4)(?:[\/&?]|$))/i;
 
+// ------------------------------------------------------------------
+// This function determines the file extension from a URL.
+// It prioritizes explicit extensions in the path (like /m3u8/)
+// and falls back to standard file extensions.
+// ------------------------------------------------------------------
 function getExt(url) {
   try {
-    const base = url.split('#')[0].split('?')[0];
-    const file = base.split('/').pop() || '';
+    // 1. Strip query string/hash FIRST
+    const cleanUrl = url.toLowerCase().split('#')[0].split('?')[0];
+
+    // 2. Check for explicit path tokens (e.g. .../m3u8/...) in the CLEAN path
+    if (cleanUrl.includes('/m3u8/') || cleanUrl.endsWith('.m3u8')) return 'm3u8';
+    if (cleanUrl.includes('/ts/') || cleanUrl.endsWith('.ts')) return 'ts';
+
+    // 3. Fallback: Standard file extension check
+    // (This is now redundant but keeps the logic safe)
+    const file = cleanUrl.split('/').pop() || '';
     const parts = file.split('.');
     return parts.length > 1 ? parts.pop().toLowerCase() : '';
   } catch (_) {
@@ -36,6 +50,11 @@ function getExt(url) {
   }
 }
 
+// ------------------------------------------------------------------
+// Updates the latest media URL (m3u8/ts/flv) for a specific tab.
+// If the new URL is different from the stored one, it also scrapes
+// additional info (language, iframe) from the page.
+// ------------------------------------------------------------------
 async function setLatestForTab(tabId, url, initiator = '') {
   if (tabId < 0 || !url) return;
   const ext = getExt(url);
@@ -67,6 +86,11 @@ async function getActiveTab() {
   catch { return null; }
 }
 
+// ------------------------------------------------------------------
+// helper function: Sends a message to a tab to check if it "knows"
+// about the media URL or initiator.
+// Returns true if the tab confirms the match.
+// ------------------------------------------------------------------
 async function probeTab(tabId, url, initiator) {
   try {
     const resp = await chrome.tabs.sendMessage(tabId, { command: 'probeMediaUrl', url, initiator });
@@ -76,6 +100,10 @@ async function probeTab(tabId, url, initiator) {
   }
 }
 
+// ------------------------------------------------------------------
+// helper function: Injects a script to check if the page or any iframes
+// match the initiator URL. Used when tabId is missing.
+// ------------------------------------------------------------------
 async function sameSourceInPage(tabId, initiator) {
   try {
     const [result] = await chrome.scripting.executeScript({
@@ -103,6 +131,11 @@ async function sameSourceInPage(tabId, initiator) {
   }
 }
 
+// ==================================================================
+// 📡 NETWORK INTERCEPTOR
+// Listens for ALL network requests. If a request matches our mediaRegex,
+// we try to figure out which Tab initiated it and save the URL.
+// ==================================================================
 chrome.webRequest.onBeforeRequest.addListener(async (details) => {
   const url = details.url || '';
   if (!mediaRegex.test(url)) return;
@@ -140,6 +173,13 @@ chrome.webRequest.onBeforeRequest.addListener(async (details) => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   tabIdToLatest.delete(tabId);
+
+  // Stop automation if the automation tab is closed
+  if (automationRunning && tabId === currentAutomationTabId) {
+    console.warn("🛑 User closed the automation tab. Stopping automation.");
+    automationRunning = false;
+    currentAutomationTabId = null;
+  }
 });
 
 // ------------------- MESSAGE HANDLER (POPUP <-> BACKGROUND) ----------------------------------------------------
@@ -225,7 +265,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       });
     return true; // ✅ Keep channel open for async response
 
-
     // =============================================================================================================     
 
   } else if (message.action === "openAndCapture" && message.platform) {
@@ -246,6 +285,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 // ---------- SAVE JOB HANDLER ----------
+// ------------------------------------------------------------------
+// Saves a new job (URL to process) into IndexedDB.
+// Prevents duplicates and respects the 100-job limit.
+// ------------------------------------------------------------------
 async function handleSaveJob({ url, platform }) {
   try {
     console.log(`⚙️ Handling save job for platform: ${platform}, url: ${url}`);
@@ -285,6 +328,13 @@ async function handleSaveJob({ url, platform }) {
 const WEBHOOK_URL = `https://${API_ENDPOINT}/api/SaveScreenshot/post-urls`;
 
 // MAIN LOOP — Run until all jobs finished or stopped
+// ==================================================================
+// 🤖 BATCH AUTOMATION LOOP
+// This is the core engine. It:
+// 1. Fetches pending jobs from DB
+// 2. Processes them one by one (opens tab -> screenshots -> closes)
+// 3. Uploads results to the server
+// ==================================================================
 async function runBatchAutomation(platform = "youtube") {
   if (automationRunning) {
     console.warn("⚠️ Automation already running");
@@ -382,7 +432,12 @@ async function runBatchAutomation(platform = "youtube") {
   }
 }
 
+// ------------------------------------------------------------------
+// Opens a new tab with the video URL, waits for load, and captures an image.
+// Logic handles YouTube and generic platforms (IG/FB) differently.
+// ------------------------------------------------------------------
 async function captureMidFrameScreenshot(sourceUrl, platform) {
+
   // Open a new tab for the target video URL
   const tab = await chrome.tabs.create({ url: sourceUrl, active: true });
   const tabId = tab.id;
@@ -505,15 +560,16 @@ async function captureMidFrameScreenshot(sourceUrl, platform) {
       await chrome.tabs.remove(tabId);
     }
   }
-
   console.warn("⚠️ Unknown platform:", platform);
   return null;
-
 }
-
 
 // -------------------------------------------------------------
 // ⬆️ Upload Batch to Backend
+// -------------------------------------------------------------
+// -------------------------------------------------------------
+// ⬆️ Upload Batch to Backend
+// Takes an array of screenshots (Blobs) and sends them via POST
 // -------------------------------------------------------------
 async function uploadBatch(batchScreenshots, platform) {
   try {
@@ -549,6 +605,11 @@ async function uploadBatch(batchScreenshots, platform) {
 // -------------------------------------------------------------
 // 🧱 Utilities
 // -------------------------------------------------------------
+// ------------------------------------------------------------------
+// Custom "Wait for Load" Function.
+// We can't trust standard tab loading 100%, so this adds timeouts
+// and extra checks to prevent getting stuck forever.
+// ------------------------------------------------------------------
 function waitForTabLoad(tabId, platform) {
   return new Promise(async (resolve) => {
     console.log(`⏳ Waiting for tab ${tabId} to load...`);
@@ -602,6 +663,10 @@ function dataURLToBlob(dataUrl) {
 }
 
 
+// ------------------------------------------------------------------
+// Adds text overlay (URL + Timestamp) to an image blob.
+// Uses an OffscreenCanvas to draw text on top of the screenshot.
+// ------------------------------------------------------------------
 async function embedTextOnImage(imageDataUrl, url) {
   try {
     const blob = dataURLToBlob(imageDataUrl);
@@ -651,8 +716,12 @@ async function embedTextOnImage(imageDataUrl, url) {
 }
 
 
-
 // ------------------- Collect language + iframe info -------------------
+// ------------------------------------------------------------------
+// Scrapes additional metadata from the page:
+// 1. Page Language (e.g., "en-US")
+// 2. Iframe Source (if the video is inside an iframe)
+// ------------------------------------------------------------------
 async function collectMediaInfo(tabId, initiator) {
   // 1) Tab URL
   let tabUrl = null;
@@ -705,6 +774,7 @@ async function collectMediaInfo(tabId, initiator) {
             });
 
             const allIframeUrls = [...iframeUrls];
+            console.log("allIframeUrls", allIframeUrls);
             if (allIframeUrls.length === 1) {
               matched = allIframeUrls[0];
             } else if (allIframeUrls.length > 1) {
@@ -737,27 +807,15 @@ async function collectMediaInfo(tabId, initiator) {
 
 // ------------------- ✅ YOUTUBE CAPTURE HANDLING -------------------
 
-function sendMessageToTab(tabId, message, retryCount = 0) {
-  chrome.tabs.sendMessage(tabId, message, response => {
-    if (chrome.runtime.lastError) {
-      // Retry sending the message if there was an error (e.g., the content script isn't ready)
-      if (retryCount < 3) {  // Limit the number of retries to avoid infinite loops
-        setTimeout(() => {
-          sendMessageToTab(tabId, message, retryCount + 1);
-        }, 1000); // Wait for 1 second before retrying
-      } else {
-        console.error("Failed to send message after retries", chrome.runtime.lastError);
-      }
-    } else if (!response.received) {
-      // Optionally handle case where no valid response was received
-      console.log("No valid response received, handling...");
-    } else {
-      console.log("No thread ID received");
-    }
-  });
-}
-
 chrome.tabs.onActivated.addListener(async (activeInfo) => {
+  // 1. Safety Mechanism: Stop automation if user switches tabs
+  if (automationRunning && currentAutomationTabId !== null && activeInfo.tabId !== currentAutomationTabId) {
+    console.warn("🛑 User switched tabs. Stopping automation.");
+    automationRunning = false;
+    currentAutomationTabId = null;
+  }
+
+  // 2. YouTube Content Script Injection
   try {
     const tab = await chrome.tabs.get(activeInfo.tabId);
     if (!tab.url || !tab.url.includes("youtube.com")) return;
@@ -766,7 +824,7 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
     try {
       await chrome.tabs.sendMessage(tab.id, { action: "youtube" });
     } catch (err) {
-      // If message fails (e.g. "Receiving end does not exist"), script is missing. Inject it.
+      // If message fails, inject script
       console.log("⚠️ Content script not ready, injecting...", err.message);
       await chrome.scripting.executeScript({
         target: { tabId: tab.id },
@@ -785,37 +843,25 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
 //     const tab = await chrome.tabs.get(activeInfo.tabId);
 //     if (!tab.url || !tab.url.includes("youtube.com")) return;
 
-//     // Inject content script 
+//     // Inject content script
 //     await chrome.scripting.executeScript({
-//       target: { tabId: tab.id },  
+//       target: { tabId: tab.id },
 //       files: ["content.js"]
 //     });
 
-//     // Then send the message 
+//     // Then send the message
 //     chrome.tabs.sendMessage(tab.id, { action: "youtube" });
 //   } catch (err) {
 //     console.error("⚠️ Error sending message to YouTube tab:", err);
-// });  
+// });
 
 
 // -------------------------------------------------------------
-// 🛑 Safety Mechanisms: Stop automation on user intervention  
+// 🛑 Safety Mechanisms: Stop automation on user intervention
 // -------------------------------------------------------------
 
-chrome.tabs.onRemoved.addListener((tabId) => {
-  if (automationRunning && tabId === currentAutomationTabId) {
-    console.warn("🛑 User closed the automation tab. Stopping automation.");
-    automationRunning = false;
-    currentAutomationTabId = null;
-  }
-});
 
-chrome.tabs.onActivated.addListener((activeInfo) => {
-  if (automationRunning && currentAutomationTabId !== null && activeInfo.tabId !== currentAutomationTabId) {
-    console.warn("🛑 User switched tabs. Stopping automation.");
-    automationRunning = false;
-    currentAutomationTabId = null;
-  }
-});
+
+
 
 

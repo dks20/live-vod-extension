@@ -21,6 +21,13 @@
           MediaScan Chrome Extension
         </div>
       </div>
+      <div id="liveVodContainer" style="display: flex; align-items: center; gap: 6px;">
+        <label id="liveVodLabel" style="font-size: 14px; font-weight: bold; color: #333;">VOD</label>
+        <label class="switch">
+          <input type="checkbox" id="liveVodToggle">
+          <span class="slider"></span>
+        </label>
+      </div>
 
     </div>
 
@@ -193,17 +200,15 @@
           </div>
         </div>
 
-        <!-- Quality of Print -->
-        <div class="input-group" style="display: none;">
-          <div class="dropdown-container" data-dropdown="qualityOfPrint">
+        <!-- Client Share -->
+        <div class="input-group">
+          <div class="dropdown-container" data-dropdown="clientShare">
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
-            <label class="user-label">Select Print Quality<span style="color: red; margin-left: 2px;">*</span></label>
+            <label class="user-label">Client Share<span style="color: red; margin-left: 2px;">*</span></label>
             <div class="dropdown-caret"></div>
             <span class="dropdown-clear-btn" style="display:none;">&times;</span>
             <div class="dropdown-content">
-              <div class="search-container"><input type="text" class="search-box"
-                  placeholder="Search quality of print...">
-              </div>
+              <div class="search-container"><input type="text" class="search-box" placeholder="Search Yes/No..."></div>
               <div class="dropdown-items"></div>
             </div>
           </div>
@@ -218,6 +223,22 @@
             <span class="dropdown-clear-btn" style="display:none;">&times;</span>
             <div class="dropdown-content">
               <div class="search-container"><input type="text" class="search-box" placeholder="Search channels...">
+              </div>
+              <div class="dropdown-items"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Quality of Print -->
+        <div class="input-group" style="display: none;">
+          <div class="dropdown-container" data-dropdown="qualityOfPrint">
+            <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
+            <label class="user-label">Select Print Quality<span style="color: red; margin-left: 2px;">*</span></label>
+            <div class="dropdown-caret"></div>
+            <span class="dropdown-clear-btn" style="display:none;">&times;</span>
+            <div class="dropdown-content">
+              <div class="search-container"><input type="text" class="search-box"
+                  placeholder="Search quality of print...">
               </div>
               <div class="dropdown-items"></div>
             </div>
@@ -240,19 +261,6 @@
           </div>
         </div>
 
-        <!-- Client Share -->
-        <div class="input-group">
-          <div class="dropdown-container" data-dropdown="clientShare">
-            <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
-            <label class="user-label">Client Share<span style="color: red; margin-left: 2px;">*</span></label>
-            <div class="dropdown-caret"></div>
-            <span class="dropdown-clear-btn" style="display:none;">&times;</span>
-            <div class="dropdown-content">
-              <div class="search-container"><input type="text" class="search-box" placeholder="Search Yes/No..."></div>
-              <div class="dropdown-items"></div>
-            </div>
-          </div>
-        </div>
 
         <div class="input-group">
           <div class="dropdown-container" data-dropdown="websiteLanguage">
@@ -266,6 +274,16 @@
               <div class="dropdown-items"></div>
             </div>
           </div>
+        </div>
+      </div>
+
+      <!-- Non Mandatory Section -->
+      <div id="non-mandatory-section" style="display: none; margin-top: 15px;">
+        <h3
+          style="font-size: 1rem; color: #0d244b; border-bottom: 2px solid #e9ecef; padding-bottom: 5px; margin-bottom: 10px;">
+          Non Mandatory</h3>
+        <div class="dropdown-grid" id="non-mandatory-grid">
+          <!-- Non-mandatory dropdowns will be moved here dynamically -->
         </div>
       </div>
 

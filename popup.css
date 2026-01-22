@@ -792,3 +792,8 @@ input[type="text"] {
   background-color: rgba(26, 115, 232, 0.1);
   color: #d93025;
 }
+
+/* Custom Red Toggle for Live/VOD */
+.switch input#liveVodToggle:checked+.slider {
+  background-color: #ff0000 !important;
+}
