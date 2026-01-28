@@ -19,6 +19,12 @@ import { openDB, addJob, jobExists, getAllJobs, getNextPendingJobs, deleteJob, u
 const API_ENDPOINT = '172.168.1.64';
 const tabIdToLatest = new Map();
 
+// ✅ Configure Side Panel behavior on install
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })
+    .catch((error) => console.error("Could not set side panel behavior:", error));
+});
+
 let automationRunning = false;
 let currentAutomationTabId = null; // 👈 Track the automation tab globally
 

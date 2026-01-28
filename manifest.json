@@ -12,6 +12,7 @@
     "<all_urls>"
   ],
   "permissions": [
+    "sidePanel",
     "tabs",
     "activeTab",
     "storage",
@@ -23,6 +24,9 @@
   "background": {
     "service_worker": "background.js",
     "type": "module"
+  },
+  "side_panel": {
+    "default_path": "popup.html"
   },
   "content_scripts": [
     {
@@ -36,7 +40,5 @@
       "all_frames": true
     }
   ],
-  "action": {
-    "default_popup": "popup.html"
-  }
+  "action": {}
 }

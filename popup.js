@@ -1854,3 +1854,22 @@ function reorderDropdowns() {
 
   nonMandatorySection.style.display = visibleCount > 0 ? 'block' : 'none';
 }
+
+
+// ============ SIDE PANEL TAB LISTENERS ============
+
+// // Listen for tab switching
+// chrome.tabs.onActivated.addListener(async (activeInfo) => {
+//   console.log("🔄 Tab switched - Refreshing Side Panel UI...");
+//   // Re-run the main logic to detect platform and update UI
+//   await checkLogin();
+//   // Optionally clear or restore form state here if needed
+// });
+
+// // Listen for URL updates in the active tab (e.g. navigation)
+// chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+//   if (changeInfo.status === 'complete' && tab.active) {
+//     console.log("🔄 Tab updated - Refreshing Side Panel UI...");
+//     await checkLogin();
+//   }
+// });
