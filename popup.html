@@ -66,11 +66,23 @@
         <label for="currentSourceUrlInput" style="font-weight:bold; display:block; margin-bottom:4px;">Host URL<span
             style="color: red; margin-left: 2px;">*</span></label>
         <div style="display: flex; align-items: center;">
-          <textarea id="currentSourceUrlInput" rows="1" wrap="off" readonly
-            style="flex: 1; padding: 6px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; background: #f9f9f9; resize: vertical; white-space: nowrap; overflow-x: auto;">Loading...</textarea>
+          <div style="flex: 1; position: relative; display: flex; align-items: center;">
+            <textarea id="currentSourceUrlInput" rows="1" wrap="off" readonly
+              style="width: 100%; padding: 6px 30px 6px 6px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; background: #f9f9f9; resize: vertical; white-space: nowrap; overflow-x: auto;">Loading...</textarea>
+            <span id="addSourceUrlBtn" title="Add multiple URLs"
+              style="position: absolute; right: 8px; top: 1px; cursor: pointer; font-weight: bold; font-size: 22px; color: #13356e; user-select: none; z-index: 10;">+</span>
+          </div>
           <!-- <input type="text" id="currentSourceUrlInputSingle" style="flex: 1; padding: 6px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; background: #f9f9f9; display: none;" readonly> -->
           <button id="editSourceUrlBtn" class="btn btn-sm btn-secondary"
             style="margin-left: 8px; padding: 6px 10px; font-size: 13px; display:none; background: #13356e; color: #fff; transition: all 0.2s ease;">Edit</button>
+        </div>
+        <div id="extraSourceUrlContainer" style="display: none; margin-top: 6px; align-items: flex-start; gap: 8px;">
+          <textarea id="extraSourceUrlsInput" rows="5" wrap="off"
+            placeholder="Paste multiple source URLs here (one per line)..."
+            style="flex: 1; padding: 6px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; resize: vertical; white-space: nowrap; overflow-x: auto; font-family: inherit;"></textarea>
+          <div id="urlCounter"
+            style="font-size: 18px; font-weight: bold; color: #13356e; padding-top: 8px; white-space: nowrap; min-width: 30px; text-align: center;">
+            0</div>
         </div>
       </div>
 
@@ -347,7 +359,7 @@
 
         <!-- Toggle Row -->
         <div class="toggle-row">
-          <button id="checkAvailabilityBtn">Validate & Save Data</button>
+          <button id="validateAndSaveBtn">Validate & Save Data</button>
           <div style="display: flex; align-items: center; gap: 6px;">
             <label id="toggle-label">Upload all</label>
             <label class="switch">

@@ -25,7 +25,7 @@ import { checkIsNagraClient } from './storage.js';
  * isValidUrlOrDomain("example.com") // true  
  * isValidUrlOrDomain("invalid") // false
  */
-function isValidUrlOrDomain(text) {
+export function isValidUrlOrDomain(text) {
   console.log("🔍 Validating URL/Domain:", text);
 
   // Basic validation - must be non-empty string

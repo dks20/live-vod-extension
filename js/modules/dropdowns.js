@@ -8,7 +8,7 @@
  * - Client-specific validation (Nagra clients)
  */
 
-import { DROPDOWN_TYPES, CSS_CLASSES, SUCCESS_MESSAGES } from '../config.js';
+import { DROPDOWN_TYPES, CSS_CLASSES, SUCCESS_MESSAGES, isSportsPlatform } from '../config.js';
 import { displaySuccessMessage, displayLoadingErrorMessage, hideLoadingMessage } from '../utils/ui.js';
 import { saveDropdownDefaults, loadDropdownDefaults, deleteDropdownDefaults, checkIsNagraClient, deleteKeywordDefault } from '../utils/storage.js';
 import { fetchAssets } from '../../api.js';
@@ -17,14 +17,6 @@ import { fetchAssets } from '../../api.js';
 const dropdownStates = {};
 
 let currentPlatform = 'vod';
-
-/**
- * Set current platform to determine dropdown behavior
- */
-export function setCurrentPlatform(platform) {
-  currentPlatform = platform || 'vod';
-  console.log(`Platform set to: ${currentPlatform}`);
-}
 
 // Store selected IDs for each dropdown type
 // Used to track what user has selected and for saving defaults
@@ -185,7 +177,7 @@ async function selectDropdownItem(type, id, label) {
 
   // Handle Multi-Select for Subtitle Language OR Audio Language (only on vod/live)
   if (type === DROPDOWN_TYPES.SUBTITLE_LANGUAGE ||
-    (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && (currentPlatform === 'vod' || currentPlatform === 'live'))) {
+    (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && (isSportsPlatform()))) {
 
     // Ensure array for audioLanguage if switching from single select
     if (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && !Array.isArray(selectedValues[type])) {
@@ -425,7 +417,7 @@ function clearDropdownSelection(type) {
     // However, clearDropdownSelection typically wipes everything.
 
     if (type === DROPDOWN_TYPES.SUBTITLE_LANGUAGE ||
-      (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && (currentPlatform === 'vod' || currentPlatform === 'live'))) {
+      (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && (isSportsPlatform()))) {
       renderSelectedLanguageChips(type);
     }
   } else {

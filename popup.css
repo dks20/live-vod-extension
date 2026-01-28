@@ -633,7 +633,7 @@ input[type="text"] {
 } */
 
 /* Check Status Button (left side) */
-#checkAvailabilityBtn {
+#validateAndSaveBtn {
   background-color: #13356e;
   color: white;
   border: none;
@@ -645,7 +645,7 @@ input[type="text"] {
   transition: background-color 0.25s ease-in-out;
 }
 
-#checkAvailabilityBtn:hover {
+#validateAndSaveBtn:hover {
   background-color: #0056b3;
 }
 

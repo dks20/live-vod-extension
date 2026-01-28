@@ -10,9 +10,7 @@
 
 import { convertBase64ToBlob } from './js/utils/storage.js';
 import { updateJob } from './js/utils/storage.js';
-
-// Backend server endpoint
-const API_ENDPOINT = '172.168.1.64';
+import { isSocialPlatform, API_ENDPOINT } from './js/config.js';
 
 /**
  * Check if user is logged in to the backend
@@ -148,7 +146,7 @@ export async function fetchAssets(clientId) {
 /**
  * Submit discovery data with screenshot
  */
-export async function submitDiscoveryData(formData, screenshotBase64, currentPage) {
+export async function submitDiscoveryData(formData, screenshotBase64, currentPlatform) {
   try {
     console.log("📤 Submitting discovery data...", formData, screenshotBase64);
 
@@ -177,8 +175,8 @@ export async function submitDiscoveryData(formData, screenshotBase64, currentPag
     console.log("📤 Submitting discovery data...", submitData);
     var response = null;
 
-    if (currentPage == "youtube" || currentPage == "facebook" || currentPage == "instagram") {
-      response = await fetch(`https://${API_ENDPOINT}/api/saveURLs/${currentPage}`, {
+    if (isSocialPlatform(currentPlatform)) {
+      response = await fetch(`https://${API_ENDPOINT}/api/saveURLs/${currentPlatform}`, {
         method: 'POST',
         body: submitData
       });

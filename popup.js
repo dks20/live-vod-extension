@@ -12,6 +12,7 @@
 
 // ============ ES6 MODULE IMPORTS ============
 import { checkLoginStatus, fetchDropdownData, submitDiscoveryData, saveURLsToServer } from './api.js';
+import { ELEMENT_IDS, PLATFORMS, userId } from './js/config.js';
 import {
   displayErrorMessage as showError,
   displaySuccessMessage as showSuccess,
@@ -33,24 +34,65 @@ import {
   getYoutubeUrls,
   openDB, addJob, jobExists, getAllJobs, deleteJob
 } from './js/utils/storage.js';
-import { validateFormData, setupWordCounterForInput as setupWordCounter } from './js/utils/validation.js';
+import { validateFormData, setupWordCounterForInput as setupWordCounter, isValidUrlOrDomain } from './js/utils/validation.js';
 import {
   loadDropdownData,
   initializeAllDropdowns,
   initializeDefaultValues,
   getSelectedValue,
-  setCurrentPlatform,
   autoSelectWebsiteLanguage,
   refreshAllDropdownStyles
 } from './js/modules/dropdowns.js';
 
-// ============ GLOBAL VARIABLES ============
+// Import state helpers from config
+import {
+  setUserId, getUserId,
+  getCurrentPlatform, setCurrentPlatform,
+  isSocialPlatform, isSportsPlatform,
+  isToggled, setToggled,
+  getScreenshot, setCapturedScreenshot,
+  indentifyCurrentPage
+} from './js/config.js';
 
-let currentPage = "vod"
-let istoggled = false; // Toggle state for reporting one/all URLs
-let userId = null;  // Current user ID from login
-let capturedScreenshotBase64 = null; // Base64 encoded screenshot captured from content script
-// const searchengineId = "3A3099FC-D46F-11ED-9B5B-00155DE3E4A5"; // Fixed search engine ID for this extensio
+// ============ COMPATIBILITY LAYER ============
+
+
+const UI_MESSAGES = {
+  SUBMIT_ALL: "Send all to Mediascan",
+  SUBMIT_CAPTURE: "Send to Mediascan",
+  UPLOAD_ONE: "Upload one",
+  UPLOAD_ALL: "Upload all",
+  SUBMIT_SINGLE: "Submit Single",
+  CHECKING_LOGIN: "Checking login..."
+};
+
+const ERROR_MESSAGES = {
+  NOT_LOGGED_IN: "User not logged in"
+};
+
+
+// Simple Error Handler implementation
+const errorHandler = {
+  handleValidation: (validation, btn) => {
+    console.error("Validation Error:", validation);
+    if (validation.missingFields && validation.missingFields.length > 0) {
+      showError(`Missing field: ${validation.missingFields[0]}`);
+    } else if (validation.invalidFields && validation.invalidFields.length > 0) {
+      showError(validation.invalidFields[0].message);
+    } else {
+      showError("Validation failed.");
+    }
+    if (btn) setButtonState(btn, { text: "Invalid", color: "red", resetAfter: 2000 });
+  },
+  handleAuth: (msg) => {
+    console.error("Auth Error:", msg);
+    showError(msg);
+  },
+  handleNetwork: (error, context) => {
+    console.error(`Network Error inside ${context}:`, error);
+    showError("Network error occurred.");
+  }
+};
 
 const elements = {
   getUrlsBtn: document.getElementById("getUrlsBtn"),
@@ -77,10 +119,11 @@ const elements = {
 
 
 function displayUi(platform, currentUrl = "") {
-  const hide = ids => ids.forEach(id => { const el = document.getElementById(id); if (el) el.style.display = "none"; });
-  const hideParent = ids => ids.forEach(id => { const el = document.getElementById(id); if (el?.parentElement) el.parentElement.style.display = "none"; });
-  const show = ids => ids.forEach(id => { const el = document.getElementById(id); if (el) el.style.display = "block"; });
+  const hide = ids => ids.forEach(id => { const el = document.getElementById(id); if (el) el.style.display = "none"; }); //hide ui  elements
+  const hideParent = ids => ids.forEach(id => { const el = document.getElementById(id); if (el?.parentElement) el.parentElement.style.display = "none"; }); //hide text fields
+  const show = ids => ids.forEach(id => { const el = document.getElementById(id); if (el) el.style.display = "block"; }); //show text fields
 
+  // only for dropdowns shows/hide them , mark mandatory/non mandatory
   const toggleGroupDisplay = (selector, visible, required = null) => {
     const group = document.querySelector(selector);
     if (!group) return;
@@ -92,15 +135,18 @@ function displayUi(platform, currentUrl = "") {
     const asterisk = group.querySelector("label span");
 
     if (required !== null && input) {
+      if (selector.includes('tvChannels')) {
+        console.log(`📺 toggling TV Channels: required=${required}, visible=${visible}`);
+      }
       required ? input.setAttribute("required", "true") : input.removeAttribute("required");
       if (asterisk) asterisk.style.display = required ? "inline" : "none";
     }
   };
-
   // --------------------------------------------------
   // MAIN LOGIC FOR YOUTUBE / FACEBOOK / INSTAGRAM
   // --------------------------------------------------
-  if (["youtube", "facebook", "instagram"].includes(platform)) {
+  console.log(`🎨 displayUi called for platform: ${platform}, isSocial: ${isSocialPlatform(platform)}`);
+  if (isSocialPlatform(platform)) {
     if (elements.liveVodContainer) elements.liveVodContainer.style.display = "none";
 
     // Hide initial UI sections
@@ -108,24 +154,24 @@ function displayUi(platform, currentUrl = "") {
     hideParent(["noteInput", "battingAppInput", "ddlInput1", "ddlInput2", "ddlInput3"]);
     // Show main UI sections
     show(["part1", "part2", "youtube-section", "infringingUrlContainer"]);
-
-    toggleGroupDisplay('[data-dropdown="websiteLanguage"]', false);
-    toggleGroupDisplay('[data-dropdown="searchEngine"]', false);  // Hide search engine input
-    toggleGroupDisplay('[data-dropdown="tvChannels"]', true, false);  // Show non mandatory TV Channels dropdown
-
-    // Quality of Print dropdown
     const qualitySelector = '[data-dropdown="qualityOfPrint"]';
 
-    if (platform === "facebook") {
+    toggleGroupDisplay('[data-dropdown="websiteLanguage"]', false); // Hide website language input for internet
+    toggleGroupDisplay('[data-dropdown="searchEngine"]', false);  // Hide search engine input
+    toggleGroupDisplay('[data-dropdown="tvChannels"]', true, false);  // Show non mandatory TV Channels dropdown
+    toggleGroupDisplay(qualitySelector, true, false); // Show non mandatory quality of print dropdown  for youtube and instagram
+
+
+    if (platform === PLATFORMS.FACEBOOK) {
       toggleGroupDisplay('[data-dropdown="subtitleLanguage"]', true);
       toggleGroupDisplay(qualitySelector, true, true);
-    } else if (platform === "instagram") {
-      toggleGroupDisplay(qualitySelector, true, false);
+    } else if (platform === PLATFORMS.INSTAGRAM) {
       toggleGroupDisplay('[data-dropdown="subtitleLanguage"]', true);
       toggleGroupDisplay('[data-dropdown="tvChannels"]', false);
     }
     // TV Channel dropdown logic
-    else if (platform === "youtube") {
+    else if (platform === PLATFORMS.YOUTUBE) {
+      toggleGroupDisplay(qualitySelector, true, false);
       toggleGroupDisplay('[data-dropdown="subtitleLanguage"]', false);
     }
 
@@ -135,8 +181,8 @@ function displayUi(platform, currentUrl = "") {
     }
 
     // Update Submit button
-    const submitBtn = document.getElementById("sendToMediaScan");
-    if (submitBtn) submitBtn.textContent = "Send all to Mediascan";
+    const submitBtn = document.getElementById(ELEMENT_IDS.SEND_TO_MEDIASCAN);
+    if (submitBtn) submitBtn.textContent = UI_MESSAGES.SUBMIT_ALL;
 
     // Update label text
     const srcLabel = document.querySelector('label[for="currentInfringingUrlInput"]');
@@ -145,12 +191,12 @@ function displayUi(platform, currentUrl = "") {
     }
 
   } else {           // DEFAULT STATE FOR OTHER PLATFORMS 
-    // Show live vod toggle for other platforms
+    // Show live vod toggle button for other platforms
     if (elements.liveVodContainer) elements.liveVodContainer.style.display = "flex";
 
     toggleGroupDisplay('[data-dropdown="qualityOfPrint"]', true, false);
-    toggleGroupDisplay('[data-dropdown="tvChannels"]', true, platform === "live" ? true : false);
-    show(["part1", "part2"]);
+    toggleGroupDisplay('[data-dropdown="tvChannels"]', true, platform === PLATFORMS.LIVE ? true : false);
+    show([ELEMENT_IDS.PART1, ELEMENT_IDS.PART2]);
   }
 
   // Reorder dropdowns based on mandatory status
@@ -159,7 +205,7 @@ function displayUi(platform, currentUrl = "") {
 
 
 function toggleMediaScanButton(total, checked) {
-  const submitButton = document.getElementById('sendToMediaScan');
+  const submitButton = document.getElementById(ELEMENT_IDS.SEND_TO_MEDIASCAN);
   if (!submitButton) return;
 
   // When all URLs are checked, show the button
@@ -174,7 +220,7 @@ function toggleMediaScanButton(total, checked) {
   }
 
   // (Optional) reset its text every time it appears
-  submitButton.textContent = 'Start Screenshot Capturing';
+  submitButton.textContent = UI_MESSAGES.SUBMIT_CAPTURE;
 }
 
 
@@ -253,6 +299,12 @@ async function populateSimpleUrlList(urls = [], platform = "youtube") {
     return;
   }
 
+  const spacer = document.createElement("div");
+  spacer.innerHTML = "<br>";
+  spacer.style.minHeight = "10px";
+  spacer.contentEditable = true;
+  box.appendChild(spacer);
+
   // ---- Render pending URLs only ----
   pendingUrls.forEach(item => {
     const { url, status, checked } = item;
@@ -273,7 +325,7 @@ async function populateSimpleUrlList(urls = [], platform = "youtube") {
     link.target = "_blank";
     link.title = url;
     link.rel = "noopener noreferrer";
-    link.textContent = url.length > 50 ? url.slice(0, 50) + "..." : url;
+    link.textContent = url.length > 60 ? url.slice(0, 60) + "..." : url;
     link.style.cssText = `
       color:#007bff;
       text-decoration:none;
@@ -362,6 +414,13 @@ async function populateSimpleUrlList(urls = [], platform = "youtube") {
     box.appendChild(div);
   });
 
+  box.addEventListener("contextmenu", (e) => {
+    if (e.target === box || e.target === spacer) {
+      box.focus();
+    }
+  });
+
+
   // ---- Update counts ----
   updateUrlCounts(total, pendingCount, checkedCount, failedCount);
   toggleMediaScanButton(total, checkedCount)
@@ -397,8 +456,7 @@ function updateUrlCounts(total, pending, checked, failed) {
     if (failedEl) {
       failedEl.addEventListener("click", async () => {
         try {
-          const platform = currentPage || "youtube";
-          const allJobs = await getAllJobs(platform);
+          const platform = getCurrentPlatform() || PLATFORMS.VOD;
           const failedJobs = allJobs.filter(job => job.status === "failed");
 
           if (!failedJobs.length) {
@@ -421,41 +479,30 @@ function updateUrlCounts(total, pending, checked, failed) {
   }
 }
 
-// ============ TOGGLE HANDLER ============
+// ============ TOGGLE HANDLER  for social media ============
 async function setupToggle(activeUrl) {
   const { toggle, toggleLabel, youtubeUrlList, screenshotSection } = elements;
-  const checkAvailabilityBtn = document.getElementById('checkAvailabilityBtn');
+  const validateAndSaveBtn = document.getElementById('validateAndSaveBtn');
 
   // Status check button for urls wheather they are already present in db or not 
-  checkAvailabilityBtn.onclick = async () => {
+  validateAndSaveBtn.onclick = async () => {
 
     // First Check client and assset selected or not
     // Get form data
-    var formData = getFormData(currentPage);
+    const platform = getCurrentPlatform();
+    var formData = getFormData(platform);
 
     // Validate form data
-    const validation = await validateFormData(formData, currentPage);
+    const validation = await validateFormData(formData, platform);
     console.log("validation---------------", validation, formData);
     if (!validation.isValid) {
-      // Handle missing fields
-      if (validation.missingFields.length > 0) {
-        const firstMissing = validation.missingFields[0];
-        showError(`Please fill the field: ${firstMissing}`);
-        setButtonState(checkAvailabilityBtn, { text: "Field Missing", color: "red", shake: true, resetAfter: 1500 });
-        return;
-      }
-
-      // Handle invalid fields
-      if (validation.invalidFields.length > 0) {
-        const firstInvalid = validation.invalidFields[0];
-        showError(firstInvalid.message);
-        setButtonState(checkAvailabilityBtn, { text: firstInvalid.field === 'sourceUrl' ? "Invalid Source URL" : "Invalid URL Format", color: "red", shake: true, resetAfter: 1500 });
-        return;
-      }
+      // Use error handler for validation
+      errorHandler.handleValidation(validation, validateAndSaveBtn);
+      return;
     }
-    setButtonState(checkAvailabilityBtn, { text: "checking...", color: "gray", loading: true });
+    setButtonState(validateAndSaveBtn, { text: "checking...", color: "gray", loading: true });
     // Get all source urls
-    const allurls = await getAllJobs(currentPage);
+    const allurls = await getAllJobs(platform);
     console.log("check ", allurls);
 
     // Filter status and get urls only
@@ -469,22 +516,22 @@ async function setupToggle(activeUrl) {
     formData = { ...formData, urls: sourceUrls };
     console.log("formData with urls", formData);
 
-    const response = await saveURLsToServer(formData, currentPage)
+    const response = await saveURLsToServer(formData, platform)
     console.log("check status clicked", response);
 
     if (!response.success) {
       console.error("❌ Upload failed:", response.message);
-      setButtonState(checkAvailabilityBtn, { text: "Failed!", color: "red", resetAfter: 2500 });
+      setButtonState(validateAndSaveBtn, { text: "Failed!", color: "red", resetAfter: 2500 });
       showErrorMessage(response.message);
       return;
     }
     // ✅ Refresh list after insertion
-    const updatedJobs = await getAllJobs(currentPage);
+    const updatedJobs = await getAllJobs(platform);
     console.log("updatedJobs---------------------------------------", updatedJobs);
-    populateSimpleUrlList(updatedJobs, currentPage);
+    populateSimpleUrlList(updatedJobs, platform);
 
     console.log("✅ Upload success:", response.data);
-    setButtonState(checkAvailabilityBtn, { text: "Done!", color: "green", resetAfter: 2500 });
+    setButtonState(validateAndSaveBtn, { text: "Done!", color: "green", resetAfter: 2500 });
     showSuccess("All URLs checked successfully!");
 
     // if (response.errorMessage){
@@ -501,32 +548,29 @@ async function setupToggle(activeUrl) {
 
   toggle.addEventListener("change", async () => {
     const isSingle = toggle.checked;
-    toggleLabel.textContent = isSingle ? "Upload one" : "Upload all";
+    toggleLabel.textContent = isSingle ? UI_MESSAGES.UPLOAD_ONE : UI_MESSAGES.UPLOAD_ALL;
 
     // Toggle display of sections
     youtubeUrlList.style.display = isSingle ? "none" : "block";
     screenshotSection.style.display = isSingle ? "block" : "none";
 
     /// Keep toggle position fixed — use visibility instead of display
-    checkAvailabilityBtn.style.visibility = isSingle ? "hidden" : "visible";
+    validateAndSaveBtn.style.visibility = isSingle ? "hidden" : "visible";
 
     if (isSingle) {
-      istoggled = true;
-      document.getElementById('part1').style.display = "block"
-      const submitButton = document.getElementById('sendToMediaScan');
-      if (submitButton) submitButton.textContent = 'Send to Mediascan';
+      setToggled(true, 'setupToggle:single');
+      document.getElementById(ELEMENT_IDS.PART1).style.display = "block"
+      const submitButton = document.getElementById(ELEMENT_IDS.SEND_TO_MEDIASCAN);
+      if (submitButton) submitButton.textContent = UI_MESSAGES.SUBMIT_SINGLE;
       submitButton.style.display = 'block';
       await refreshScreenshot();
     } else {
-      istoggled = false;
-      displayUi(currentPage, activeUrl);
-      const urls = await getAllJobs(currentPage);
-      // document.getElementById('part1').style.display = "none"
-      console.log(`here are the ${currentPage} urls.....`, urls);
-      populateSimpleUrlList(urls, currentPage);
-
-      // Re-set platform when toggling (though logic might not change unless toggle switches context)
-      // setCurrentPlatform(currentPage); 
+      setToggled(false, 'setupToggle:all');
+      const platform = getCurrentPlatform();
+      displayUi(platform, activeUrl);
+      const urls = await getAllJobs(platform);
+      console.log(`here are the ${platform} urls.....`, urls);
+      populateSimpleUrlList(urls, platform);
     }
   });
 }
@@ -544,32 +588,33 @@ async function checkLogin() {
   const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const activeUrl = activeTab?.url || '';
 
+  // Detect platform from URL
+  let detectedPlatform = indentifyCurrentPage(activeUrl) || PLATFORMS.VOD;
+
   if (cached.isCacheValid) {
     console.log("✅ Using cached data");
-    userId = cached.loginInfo.userId;
-    if (activeUrl.includes("youtube.com") || activeUrl.includes("instagram.com") || (activeUrl.includes("facebook.com"))) {
-      if (activeUrl.includes("youtube.com")) currentPage = "youtube";
-      if (activeUrl.includes("instagram.com")) currentPage = "instagram";
-      if (activeUrl.includes("facebook.com")) currentPage = "facebook";
+    setUserId(cached.loginInfo.userId, 'checkLogin:cached');
 
-      displayUi(currentPage, activeUrl);
-      const urls = await getAllJobs(currentPage);
-      console.log(`here are the ${currentPage} urls`, urls);
-      populateSimpleUrlList(urls, currentPage);
+    // if (activeUrl.includes("youtube.com")) detectedPlatform = PLATFORMS.YOUTUBE;
+    // else if (activeUrl.includes("instagram.com")) detectedPlatform = PLATFORMS.INSTAGRAM;
+    // else if (activeUrl.includes("facebook.com")) detectedPlatform = PLATFORMS.FACEBOOK;
+
+    if (isSocialPlatform(detectedPlatform)) {
+      setCurrentPlatform(detectedPlatform, 'checkLogin:detected');
+      displayUi(detectedPlatform, activeUrl);
+      const urls = await getAllJobs(detectedPlatform);
+      console.log(`here are the ${detectedPlatform} urls`, urls);
+      populateSimpleUrlList(urls, detectedPlatform);
       await setupToggle(activeUrl);
-      // document.getElementById('reportYoutube').style.display = 'inline-block';
     }
-    // else if (activeUrl.includes("facebook.com")) {
-    //   currentPage = "facebook";
-    //   displayUi('facebook', activeUrl);
-    //   await refreshScreenshot();
-    // }
     else {
-      displayUi('defaullt', activeUrl);
+      console.log("else block------------++++++++++++++++++++------------------");
+      displayUi(detectedPlatform, activeUrl);
+
     }
 
     // Set current platform for dropdown logic
-    setCurrentPlatform(currentPage);
+    setCurrentPlatform(getCurrentPlatform());
 
     // Initialize dropdowns
     initializeAllDropdowns();
@@ -583,7 +628,7 @@ async function checkLogin() {
   }
 
   // Show loading indicator immediately
-  showSuccess("Checking login status...", 0); // 0 = don't auto-hide
+  showSuccess(UI_MESSAGES.CHECKING_LOGIN, 0); // 0 = don't auto-hide
 
   try {
     // Fetch fresh data with timeout
@@ -593,10 +638,11 @@ async function checkLogin() {
 
     if (loginResult.success) {
       showSuccess("You Logged in successfully!", 5000);
-      document.getElementById('part2').style.display = 'block'
-      document.getElementById('part1').style.display = 'block'
+      displayUi(detectedPlatform, activeUrl);
+      // document.getElementById(ELEMENT_IDS.PART2).style.display = 'block'
+      // document.getElementById(ELEMENT_IDS.PART1).style.display = 'block'
       console.log("✅ Login successful");
-      userId = loginResult.userId;
+      setUserId(loginResult.userId, 'checkLogin:fresh');
 
       // Fetch dropdown data
       const dropdownResult = await fetchDropdownData();
@@ -619,15 +665,12 @@ async function checkLogin() {
       }
     } else {
       console.log("❌ Not logged in");
-      userId = null;
-
-      hideLoadingMessage()
-      showError("❌ Please login to Mediascan first!");
-      // }
+      setUserId(null, 'checkLogin:notLoggedIn');
+      hideLoadingMessage();
+      errorHandler.handleAuth(ERROR_MESSAGES.NOT_LOGGED_IN);
     }
   } catch (error) {
-    console.error("❌ Login check failed:", error);
-    showError("❌ Unable to connect to Mediascan. Please check your internet connection.");
+    errorHandler.handleNetwork(error, 'checkLogin');
   }
 }
 
@@ -639,7 +682,7 @@ async function handlePasteInUrlBox(event) {
   const text = (event.clipboardData || window.clipboardData)?.getData("text")?.trim();
   if (!text) return;
 
-  const platform = currentPage?.toLowerCase() || "youtube";
+  const platform = getCurrentPlatform()?.toLowerCase() || PLATFORMS.YOUTUBE;
 
   // 🔍 Define platform regexes
   const regexMap = {
@@ -647,7 +690,7 @@ async function handlePasteInUrlBox(event) {
 
     instagram: /(?:https?:\/\/)?(?:www\.)?instagram\.com\/(?:[^\/]+\/)?(?:p|reel)\/([A-Za-z0-9_-]+)/g,
 
-    facebook: /https?:\/\/(?:www\.)?facebook\.com\/(?:[^\/?#]+\/)?(?:reel|videos)\/(\d+)\/?/g,
+    facebook: /(?:https?:\/\/)?(?:www\.)?facebook\.com\/(?:(?:[^\/?#]+\/)?(?:reel|videos)\/(\d+)|watch\/?\?(?:.*&)?v=(\d+))/g,
 
     twitter: /(?:https?:\/\/)?(?:www\.)?(?:twitter|x)\.com\/[^\/?#]+\/status\/(\d+)/g
   };
@@ -967,7 +1010,7 @@ export async function refreshScreenshot() {
     }
 
     // Decide overlay text based on currentPage
-    if (currentPage === "vod" || currentPage === "live") {
+    if (isSportsPlatform(getCurrentPlatform())) {
       // Single URL inputs now
       const sourceUrlInput = document.getElementById("currentSourceUrlInput");
       const sourceUrlValue = sourceUrlInput ? sourceUrlInput.value : "";
@@ -989,7 +1032,7 @@ export async function refreshScreenshot() {
         `Captured: ${timestamp}`
       ].filter(Boolean).join("\n");
 
-    } else if (currentPage === "youtube" || currentPage === "facebook" || currentPage === "instagram") {
+    } else if (isSocialPlatform(getCurrentPlatform())) {
       overlayText = [
         `Source Url: ${document.getElementById("currentInfringingUrlInput").value || ""}`,
         `Captured: ${timestamp}`
@@ -1000,12 +1043,13 @@ export async function refreshScreenshot() {
     }
 
     // Add text overlay to screenshot
-    capturedScreenshotBase64 = await addTextOverlay(screenshotData, overlayText);
+    const finalScreenshot = await addTextOverlay(screenshotData, overlayText);
+    setCapturedScreenshot(finalScreenshot);
 
     // Update preview
     const img = document.getElementById("screenshotPreview");
     if (img) {
-      img.src = capturedScreenshotBase64;
+      img.src = getScreenshot();
       img.style.display = "block";
     }
 
@@ -1023,8 +1067,8 @@ export async function refreshScreenshot() {
 /**
  * Submit form data to backend
  */
-async function submitForm(capturedScreenshotBase64) {
-  const submitButton = document.getElementById('sendToMediaScan');
+async function submitForm(screenshotBase64) {
+  const submitButton = document.getElementById(ELEMENT_IDS.SEND_TO_MEDIASCAN);
 
   if (!submitButton) {
     console.error("Submit button not found");
@@ -1034,34 +1078,23 @@ async function submitForm(capturedScreenshotBase64) {
   try {
     // Set loading state
     setButtonState(submitButton, { text: "Submitting...", color: "gray", loading: true });
-    console.log("capturedScreenshotBase64---------------");
+
     // Get form data
-    const formData = getFormData(currentPage);
+    const platform = getCurrentPlatform();
+    const formData = getFormData(platform);
 
     // Validate form data
-    const validation = await validateFormData(formData, currentPage);
+    const validation = await validateFormData(formData, platform);
     console.log("validation---------------", validation);
     if (!validation.isValid) {
-      // Handle missing fields
-      if (validation.missingFields.length > 0) {
-        const firstMissing = validation.missingFields[0];
-        showError(`Please fill the field: ${firstMissing}`);
-        setButtonState(submitButton, { text: "Field Missing", color: "red", shake: true, resetAfter: 1500 });
-        return;
-      }
-
-      // Handle invalid fields
-      if (validation.invalidFields.length > 0) {
-        const firstInvalid = validation.invalidFields[0];
-        showError(firstInvalid.message);
-        setButtonState(submitButton, { text: firstInvalid.field === 'sourceUrl' ? "Invalid Source URL" : "Invalid URL Format", color: "red", shake: true, resetAfter: 1500 });
-        return;
-      }
+      // Use error handler for validation
+      errorHandler.handleValidation(validation, submitButton);
+      return;
     }
     console.log("formData---------------", formData);
 
     // Submit to backend
-    const result = await submitDiscoveryData(formData, capturedScreenshotBase64, currentPage);
+    const result = await submitDiscoveryData(formData, screenshotBase64, platform);
 
     if (result.success) {
       showSuccess("Data saved successfully!");
@@ -1082,8 +1115,7 @@ async function submitForm(capturedScreenshotBase64) {
       });
     }
   } catch (error) {
-    console.error("⚠️ Network error:", error);
-    showError("Network error. Please try again.");
+    errorHandler.handleNetwork(error, 'submitForm');
     setButtonState(submitButton, {
       text: "Network Error",
       color: "red",
@@ -1115,34 +1147,35 @@ function getFormData(platform = "vod") {
   };
   console.log("formData---------------", getSelectedValue('audioLanguage'));
   // If YouTube or Facebook → return only the base data
-  if (platform === "youtube") {
-    if (istoggled) {
+  if (platform === PLATFORMS.YOUTUBE) {
+    if (isToggled()) {
       return {
         ...formData,
         tvChannelId: getSelectedValue('tvChannels'),
-        // subtitleLanguageId: getSelectedValue('subtitleLanguage'),
-        urls: [document.getElementById('currentInfringingUrlInput')?.value || ''],
+        qualityOfPrintId: getSelectedValue('qualityOfPrint'),
+        urls: [document.getElementById(ELEMENT_IDS.CURRENT_INFRINGING_URL)?.value || ''],
         singleSend: true
       };
-    } else if (!istoggled) {
+    } else if (!isToggled()) {
       return {
         ...formData,
+        qualityOfPrintId: getSelectedValue('qualityOfPrint'),
         tvChannelId: getSelectedValue('tvChannels'),
         // subtitleLanguageId: getSelectedValue('subtitleLanguage'),
         singleSend: false
       };
     }
   }
-  if (platform === "instagram") {
-    if (istoggled) {
+  if (platform === PLATFORMS.INSTAGRAM) {
+    if (isToggled()) {
       return {
         ...formData,
         qualityOfPrintId: getSelectedValue('qualityOfPrint'),
         subtitleLanguageId: getSelectedValue('subtitleLanguage'),
-        urls: [document.getElementById('currentInfringingUrlInput')?.value || ''],
+        urls: [document.getElementById(ELEMENT_IDS.CURRENT_INFRINGING_URL)?.value || ''],
         singleSend: true
       };
-    } else if (!istoggled) {
+    } else if (!isToggled()) {
       return {
         ...formData,
         qualityOfPrintId: getSelectedValue('qualityOfPrint'),
@@ -1151,16 +1184,16 @@ function getFormData(platform = "vod") {
       };
     }
   }
-  if (platform === "facebook") {
-    if (istoggled) {
+  if (platform === PLATFORMS.FACEBOOK) {
+    if (isToggled()) {
       return {
         ...formData,
         qualityOfPrintId: getSelectedValue('qualityOfPrint'),
         subtitleLanguageId: getSelectedValue('subtitleLanguage'),
-        urls: [document.getElementById('currentInfringingUrlInput')?.value || ''],
+        urls: [document.getElementById(ELEMENT_IDS.CURRENT_INFRINGING_URL)?.value || ''],
         singleSend: true
       };
-    } else if (!istoggled) {
+    } else if (!isToggled()) {
       return {
         ...formData,
         subtitleLanguageId: getSelectedValue('subtitleLanguage'),
@@ -1170,7 +1203,7 @@ function getFormData(platform = "vod") {
     }
   }
   // Otherwise (default or others) → add extra fields
-  if (platform === "vod" || platform === "live") {
+  if (isSportsPlatform(platform)) {
 
     const m3u8Value = elements.currentM3u8UrlInput.value.trim();
     const sourceValue = getSelectedSourceUrl();
@@ -1192,13 +1225,17 @@ function getFormData(platform = "vod") {
       websiteLanguageId: getSelectedValue('websiteLanguage'),
       qualityOfPrintId: getSelectedValue('qualityOfPrint'),
       searchEngineId: getSelectedValue('searchEngine'),
-      infringingUrl: document.getElementById('currentInfringingUrlInput')?.value || '',
+      infringingUrl: document.getElementById(ELEMENT_IDS.CURRENT_INFRINGING_URL)?.value || '',
       sourceUrl: isSourceValid ? sourceValue : isM3u8Valid ? m3u8Value : "",
+      otherSourceurls: (() => {
+        const extraSourceRaw = document.getElementById(ELEMENT_IDS.EXTRA_SOURCE_URL_INPUT)?.value || "";
+        return extraSourceRaw.split("\n").map(s => s.trim()).filter(Boolean);
+      })(),
       note: document.getElementById('noteInput')?.value || '',
       ddlIndex1: document.getElementById('ddlInput1')?.value || '',
       ddlIndex2: document.getElementById('ddlInput2')?.value || '',
       ddlIndex3: document.getElementById('ddlInput3')?.value || '',
-      m3u8Url: document.getElementById('currentM3u8UrlInput')?.value || '',
+      m3u8Url: document.getElementById(ELEMENT_IDS.CURRENT_M3U8_URL)?.value || '',
     };
   }
 }
@@ -1363,6 +1400,67 @@ function setupFeatureListeners() {
 }
 
 /**
+ * Update the URL counter display
+ */
+function updateUrlCount() {
+  const input = document.getElementById(ELEMENT_IDS.EXTRA_SOURCE_URL_INPUT);
+  const counter = document.getElementById('urlCounter');
+
+  if (!input || !counter) return;
+
+  const tokens = input.value.split(/[\s\n]+/).filter(t => t.trim().length > 0 && isValidUrlOrDomain(t));
+  counter.textContent = `${tokens.length}`;
+}
+
+/**
+ * Handle pasting into the Extra Source URLs input
+ * Filters for valid URLs, ensures HTTPS if no protocol, and separates by newlines
+ */
+function handlePasteInExtraSourceUrls(event) {
+  event.preventDefault();
+  const text = (event.clipboardData || window.clipboardData)?.getData("text");
+  if (!text) return;
+
+  // Split by whitespace/newlines to find potential URLs
+  const tokens = text.split(/[\s\n]+/);
+  const validUrls = [];
+
+  for (const token of tokens) {
+    if (isValidUrlOrDomain(token)) {
+      let url = token.trim();
+
+      // Ensure protocol is present
+      if (!url.startsWith('http://') && !url.startsWith('https://')) {
+        url = 'https://' + url;
+      }
+
+      validUrls.push(url);
+    }
+  }
+
+  if (validUrls.length > 0) {
+    const input = event.target;
+    // Append instead of replace if shift key held? No, standard paste behavior.
+    const joinedUrls = validUrls.join('\n') + '\n'; // Add newline at end for next entry
+
+    // Insert text at cursor
+    const start = input.selectionStart || 0;
+    const end = input.selectionEnd || 0;
+    const currentVal = input.value;
+
+    // Insert formatted URLs
+    input.value = currentVal.substring(0, start) + joinedUrls + currentVal.substring(end);
+
+    // Update cursor position
+    const newCursorPos = start + joinedUrls.length;
+    input.selectionStart = input.selectionEnd = newCursorPos;
+
+    // Trigger input event for auto-resize or validation
+    input.dispatchEvent(new Event('input'));
+  }
+}
+
+/**
  * Setup URL-related listeners
  */
 function setupUrlListeners() {
@@ -1391,6 +1489,13 @@ function setupUrlListeners() {
   if (elements.youtubeUrlList) {
     elements.youtubeUrlList.addEventListener('paste', handlePasteInUrlBox);
   }
+
+  // Add listener for pasting into Extra Source URLs
+  const extraSourceInput = document.getElementById(ELEMENT_IDS.EXTRA_SOURCE_URL_INPUT);
+  if (extraSourceInput) {
+    extraSourceInput.addEventListener('paste', handlePasteInExtraSourceUrls);
+    extraSourceInput.addEventListener('input', updateUrlCount); // Update count on any input
+  }
 }
 
 /**
@@ -1408,19 +1513,21 @@ function setupKeywordListeners() {
  */
 function setupFormListeners() {
   // Submit button
-  const submitBtn = document.getElementById('sendToMediaScan');
-  if (submitBtn && (currentPage === "vod" || currentPage === "live")) {
-    submitBtn.addEventListener('click', () => submitForm(capturedScreenshotBase64));
+  const submitBtn = document.getElementById(ELEMENT_IDS.SEND_TO_MEDIASCAN);
+  const platform = getCurrentPlatform();
+
+  if (submitBtn && isSportsPlatform(platform)) {
+    submitBtn.addEventListener('click', () => submitForm(getScreenshot()));
   }
-  else if (submitBtn && (currentPage === "youtube" || currentPage === "facebook" || currentPage === "instagram")) {
+  else if (submitBtn && isSocialPlatform(platform)) {
     console.log("@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@ youtube submit button found");
     submitBtn.addEventListener('click', async () => {
-      if (istoggled) {
+      if (isToggled()) {
         console.log(" youtube toggled submit button clicked");
-        submitForm(capturedScreenshotBase64);
+        submitForm(getScreenshot());
       } else {
         console.log("youtube untoggled submit button clicked");
-        await submityoutubeForm(currentPage);
+        await submityoutubeForm(platform);
       }
     });
   }
@@ -1481,6 +1588,21 @@ function setupEditButtons() {
 
   // Setup source URL edit button (single textarea only)
   createEditButtonHandler(elements.editSourceUrlBtn, elements.currentSourceUrlInput, "Source URL");
+
+  // Setup Add Source URL Button
+  const addSourceBtn = document.getElementById(ELEMENT_IDS.ADD_SOURCE_URL_BTN);
+  if (addSourceBtn) {
+    addSourceBtn.addEventListener("click", () => {
+      const container = document.getElementById(ELEMENT_IDS.EXTRA_SOURCE_URL_CONTAINER);
+      const input = document.getElementById(ELEMENT_IDS.EXTRA_SOURCE_URL_INPUT);
+      if (container) {
+        const isHidden = container.style.display === "none";
+        container.style.display = isHidden ? "flex" : "none";
+        addSourceBtn.textContent = isHidden ? "-" : "+";
+        if (isHidden && input) input.focus();
+      }
+    });
+  }
 }
 
 /**
@@ -1565,13 +1687,13 @@ function setupLiveVodListener() {
     if (liveVodToggle.checked) {
       liveVodLabel.textContent = "LIVE";
       liveVodLabel.style.color = "#ff0000"; // Optional: make text red too
-      currentPage = "live"
+      // setCurrentPage("live");
       setCurrentPlatform("live");
       displayUi("live", "")
     } else {
       liveVodLabel.textContent = "VOD";
       liveVodLabel.style.color = "#333";
-      currentPage = "vod"
+      // setCurrentPage("vod");
       setCurrentPlatform("vod");
       displayUi("vod", "")
     }
