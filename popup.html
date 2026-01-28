@@ -289,105 +289,112 @@
         </div>
       </div>
 
-      <!-- Non Mandatory Section -->
-      <div id="non-mandatory-section" style="display: none; margin-top: 15px;">
-        <h3
-          style="font-size: 1rem; color: #0d244b; border-bottom: 2px solid #e9ecef; padding-bottom: 5px; margin-bottom: 10px;">
-          Non Mandatory</h3>
-        <div class="dropdown-grid" id="non-mandatory-grid">
-          <!-- Non-mandatory dropdowns will be moved here dynamically -->
-        </div>
+    </div>
+
+    <!-- Chips Container for Mandatory Dropdowns -->
+    <div id="mandatory-chips-container" class="selected-chips-container"></div>
+
+    <!-- Non Mandatory Section -->
+    <div id="non-mandatory-section" style="display: none; margin-top: 15px;">
+      <h3
+        style="font-size: 1rem; color: #0d244b; border-bottom: 2px solid #e9ecef; padding-bottom: 5px; margin-bottom: 10px;">
+        Non Mandatory</h3>
+      <div class="dropdown-grid" id="non-mandatory-grid">
+        <!-- Non-mandatory dropdowns will be moved here dynamically -->
       </div>
+      <!-- Chips Container for Non-Mandatory Dropdowns -->
+      <div id="non-mandatory-chips-container" class="selected-chips-container"></div>
+    </div>
 
-      <!-- Selected Languages Chips -->
-      <div id="selected-languages-container" class="selected-chips-container"></div>
+    <!-- Selected Languages Chips -->
+    <div id="selected-languages-container" class="selected-chips-container"></div>
 
-      <!-- Text Fields -->
+    <!-- Text Fields -->
 
-      <div class="input-group text-field" style="margin-top: 12px; position: relative;">
-        <textarea id="keywordInput" class="input text-input" rows="1"></textarea>
-        <label class="user-label">Keyword <span style="color: red; margin-right: 4px;">*</span><span
-            class="word-limit">(0 / 50 words)</span></label>
-        <button id="keywordDefaultBtn"
-          style="position: absolute; top: 6px; right: 7px; background: #17672a; color: white; padding: 2px 6px; border: none; border-radius: 3px; cursor: pointer; font-size: 0.7rem; font-weight: 600; display: none;">
-          ✅ Mark Default
-        </button>
+    <div class="input-group text-field" style="margin-top: 12px; position: relative;">
+      <textarea id="keywordInput" class="input text-input" rows="1"></textarea>
+      <label class="user-label">Keyword <span style="color: red; margin-right: 4px;">*</span><span class="word-limit">(0
+          / 50 words)</span></label>
+      <button id="keywordDefaultBtn"
+        style="position: absolute; top: 6px; right: 7px; background: #17672a; color: white; padding: 2px 6px; border: none; border-radius: 3px; cursor: pointer; font-size: 0.7rem; font-weight: 600; display: none;">
+        ✅ Mark Default
+      </button>
+    </div>
+
+    <div style="display: flex; gap: 12px;">
+      <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
+        <textarea id="seasonInput" class="input text-input" rows="2"></textarea>
+        <label class="user-label">Season <span class="word-limit">(0 / 50 words)</span></label>
       </div>
-
-      <div style="display: flex; gap: 12px;">
-        <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
-          <textarea id="seasonInput" class="input text-input" rows="2"></textarea>
-          <label class="user-label">Season <span class="word-limit">(0 / 50 words)</span></label>
-        </div>
-
-        <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
-          <textarea id="episodeInput" class="input text-input" rows="2"></textarea>
-          <label class="user-label">Episode <span class="word-limit">(0 / 50 words)</span></label>
-        </div>
-      </div>
-
 
       <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
-        <textarea id="noteInput" class="input text-input" rows="2"></textarea>
-        <label class="user-label">Note <span class="word-limit">(0 / 50 words)</span></label>
-      </div>
-
-
-      <div class="input-group text-field" style="margin-top: 12px; position: relative;">
-        <input id="ddlInput1" class="input text-input" />
-        <label for="ddlInput1" class="user-label">DDL Index 1</label>
-        <button id="ddlDomainBtn"
-          style="position: absolute; top: 6px; right: 7px; background: #1a73e8; color: white; padding: 2px 6px; border: none; border-radius: 3px; cursor: pointer; font-size: 0.7rem; font-weight: 600; display: none;">
-          🌐 Extract Domain
-        </button>
-      </div>
-
-      <div style="display: flex; gap: 12px;">
-        <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
-          <input id="ddlInput2" class="input text-input" type="url" />
-          <label class="user-label">DDL Index 2</label>
-        </div>
-
-        <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
-          <input id="ddlInput3" class="input text-input" type="url" />
-          <label class="user-label">DDL Index 3</label>
-        </div>
-      </div>
-
-      <!-- YouTube Container -->
-      <div id="youtube-section" style="margin-top: 10px; width: 100%; display: none;">
-
-        <!-- Toggle Row -->
-        <div class="toggle-row">
-          <button id="validateAndSaveBtn">Validate & Save Data</button>
-          <div style="display: flex; align-items: center; gap: 6px;">
-            <label id="toggle-label">Upload all</label>
-            <label class="switch">
-              <input type="checkbox" id="uploadToggle">
-              <span class="slider"></span>
-            </label>
-          </div>
-        </div>
-
-        <!-- YouTube URL List -->
-        <div class="url-box" id="youtube-url-list" contenteditable="true">
-        </div>
-      </div>
-
-
-      <!-- Screenshot -->
-      <!-- <h3 style="margin-top:20px;">Current Tab Screenshot</h3>
-      <img id="screenshotPreview" style="max-width:100%; display:none;" /> -->
-      <div id="screenshotSection" style="margin-top: 10px; width: 100%;">
-        <h3>Current Tab Screenshot</h3>
-        <img id="screenshotPreview" style="margin-top: 5px; max-width:100%; display:none;" />
-      </div>
-
-      <!-- Save Button -->
-      <div style="margin-top: 15px; border-top: 1px solid #e9ecef; padding-top: 12px;">
-        <button class="btn btn-primary" id="sendToMediaScan" style="width: 100%;">Send To Mediascan</button>
+        <textarea id="episodeInput" class="input text-input" rows="2"></textarea>
+        <label class="user-label">Episode <span class="word-limit">(0 / 50 words)</span></label>
       </div>
     </div>
+
+
+    <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
+      <textarea id="noteInput" class="input text-input" rows="2"></textarea>
+      <label class="user-label">Note <span class="word-limit">(0 / 50 words)</span></label>
+    </div>
+
+
+    <div class="input-group text-field" style="margin-top: 12px; position: relative;">
+      <input id="ddlInput1" class="input text-input" />
+      <label for="ddlInput1" class="user-label">DDL Index 1</label>
+      <button id="ddlDomainBtn"
+        style="position: absolute; top: 6px; right: 7px; background: #1a73e8; color: white; padding: 2px 6px; border: none; border-radius: 3px; cursor: pointer; font-size: 0.7rem; font-weight: 600; display: none;">
+        🌐 Extract Domain
+      </button>
+    </div>
+
+    <div style="display: flex; gap: 12px;">
+      <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
+        <input id="ddlInput2" class="input text-input" type="url" />
+        <label class="user-label">DDL Index 2</label>
+      </div>
+
+      <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
+        <input id="ddlInput3" class="input text-input" type="url" />
+        <label class="user-label">DDL Index 3</label>
+      </div>
+    </div>
+
+    <!-- YouTube Container -->
+    <div id="youtube-section" style="margin-top: 10px; width: 100%; display: none;">
+
+      <!-- Toggle Row -->
+      <div class="toggle-row">
+        <button id="validateAndSaveBtn">Validate & Save Data</button>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <label id="toggle-label">Upload all</label>
+          <label class="switch">
+            <input type="checkbox" id="uploadToggle">
+            <span class="slider"></span>
+          </label>
+        </div>
+      </div>
+
+      <!-- YouTube URL List -->
+      <div class="url-box" id="youtube-url-list" contenteditable="true">
+      </div>
+    </div>
+
+
+    <!-- Screenshot -->
+    <!-- <h3 style="margin-top:20px;">Current Tab Screenshot</h3>
+      <img id="screenshotPreview" style="max-width:100%; display:none;" /> -->
+    <div id="screenshotSection" style="margin-top: 10px; width: 100%;">
+      <h3>Current Tab Screenshot</h3>
+      <img id="screenshotPreview" style="margin-top: 5px; max-width:100%; display:none;" />
+    </div>
+
+    <!-- Save Button -->
+    <div style="margin-top: 15px; border-top: 1px solid #e9ecef; padding-top: 12px;">
+      <button class="btn btn-primary" id="sendToMediaScan" style="width: 100%;">Send To Mediascan</button>
+    </div>
+  </div>
 
   </div>
 
