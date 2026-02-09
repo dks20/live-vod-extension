@@ -1097,16 +1097,35 @@ async function submitForm(screenshotBase64) {
     const result = await submitDiscoveryData(formData, screenshotBase64, platform);
 
     if (result.success) {
-      showSuccess("Data saved successfully!");
-      setButtonState(submitButton, {
-        text: "Success!",
-        color: "green",
-        resetAfter: 2000
-      });
-      setTimeout(() => {
-        window.close();
-      }, 2500);
-    } else {
+     // Check if it's a partial success (some URLs failed)
+           if (result.partialSuccess) {
+             // Show success message with warning about failed URLs
+             if (result.message) {
+               // showSuccess(result.message);
+               console.log("----------------", result.message)
+               showError(result.message);
+             } else if (result.errorMessages) {
+               showError("Partial success - some URLs failed", result.errorMessages);
+             }
+             setButtonState(submitButton, {
+               text: "Partial Success",
+               color: "orange",
+               resetAfter: 3000
+             });
+           } else {
+             // Full success
+             showSuccess("Data saved successfully!");
+             setButtonState(submitButton, {
+               text: "Success!",
+               color: "green",
+               resetAfter: 2000
+             });
+           }
+           // setTimeout(() => {
+           //   window.close();
+           // }, 2500);
+         }
+         else {
       showError(result.error || "Error saving data", result.errorMessages);
       setButtonState(submitButton, {
         text: "Submission Failed",
