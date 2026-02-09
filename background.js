@@ -723,7 +723,7 @@ async function embedTextOnImage(imageDataUrl, url) {
 
 
 // ------------------- Collect language + iframe info -------------------
-// ------------------------------------------------------------------
+// ----------------------------------------------------------------------
 // Scrapes additional metadata from the page:
 // 1. Page Language (e.g., "en-US")
 // 2. Iframe Source (if the video is inside an iframe)
