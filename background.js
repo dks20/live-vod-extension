@@ -66,7 +66,8 @@ async function setLatestForTab(tabId, url, initiator = '') {
   const ext = getExt(url);
   if (!['m3u8', 'ts', 'flv', 'mp4'].includes(ext)) return;
 
-  const cleaned = cleanUrl(url);
+  // const cleaned = cleanUrl(url);
+  const cleaned = url?.trim() || null;  // ✅ Preserve full URL with query parameters (auth tokens, session IDs, etc.)
   if (!cleaned) return;
 
   const current = tabIdToLatest.get(tabId) || {
