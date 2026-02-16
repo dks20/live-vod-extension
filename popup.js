@@ -142,57 +142,79 @@ async function handleTabChange(tabId, url) {
     console.log("✅ Using cached data");
     setUserId(cached.loginInfo.userId, 'handleTabChange:cached');
 
-    // Detect platform from URL 
-    let detectedPlatform = indentifyCurrentPage(url) || PLATFORMS.VOD;
+    // Detect platform from URL
+    const detectedPlatform = indentifyCurrentPage(url) || PLATFORMS.VOD;
     const currentPlatform = getCurrentPlatform();
+    const detectedIsSocial = isSocialPlatform(detectedPlatform);
+    const currentIsSocial = isSocialPlatform(currentPlatform);
 
-    // --------------------------------------------------
-    // CASE 1: Platform TYPE changed (social ↔ sports)
-    // --------------------------------------------------
-    if (isSocialPlatform(detectedPlatform) !== isSocialPlatform(currentPlatform)) {
-      console.log(`🔄 Platform TYPE changed: ${currentPlatform} → ${detectedPlatform}`);
-      setCurrentPlatform(detectedPlatform, 'handleTabChange:typeChange');
-
-      // Clear screenshot and language chips when changing platform types
+    const switchPlatformContext = async (platform) => {
+      setCurrentPlatform(platform, 'handleTabChange:switchContext');
       clearScreenshot();
       clearAllLanguageChips();
+      displayUi(platform, url);
+    };
 
-      displayUi(detectedPlatform, url);
+    const loadSocialJobsAndToggle = async (platform, shouldResetToggle = false) => {
+      const urls = await getAllJobs(platform);
+      console.log(`📋 Loaded ${urls.length} URLs for ${platform}`);
+      populateSimpleUrlList(urls, platform);
+      if (shouldResetToggle) {
+        resetToggleToBatchMode();
+      }
+      await setupToggle(url);
+    };
 
-      if (isSocialPlatform(detectedPlatform)) {
-        const urls = await getAllJobs(detectedPlatform);
-        console.log(`📋 Loaded ${urls.length} URLs for ${detectedPlatform}`);
-        populateSimpleUrlList(urls, detectedPlatform);
-        await setupToggle(url);
+    const resetSportsViewForNewTab = () => {
+      if (elements.currentInfringingUrlInput) {
+        elements.currentInfringingUrlInput.value = url;
+      }
+
+      showElements(["getUrlsBtn"]);
+
+      const srcLabel = document.querySelector('label[for="currentInfringingUrlInput"]');
+      if (srcLabel) {
+        srcLabel.innerHTML = 'Linking URL<span style="color: red;">*</span>';
+      }
+
+      hideElements(["sourceUrlContainer", "m3u8UrlContainer", "infringingUrlContainer"]);
+      console.log(`✅ URL sections hidden, Get URLs button shown`);
+    };
+
+    const tabChangeTransition = (() => {
+      if (detectedIsSocial !== currentIsSocial) {
+        return 'SOCIAL_SPORTS_TYPE_SWITCH';
+      }
+      if (detectedIsSocial && detectedPlatform !== currentPlatform) {
+        return 'SOCIAL_PLATFORM_SWITCH';
+      }
+      if (!detectedIsSocial) {
+        return 'SPORTS_TAB_SWITCH';
+      }
+      return 'SOCIAL_URL_REFRESH';
+    })();
+
+    console.log(`🧭 Tab transition: ${tabChangeTransition}`);
+
+    // CASE: Platform TYPE changed (social ↔ sports)
+    if (tabChangeTransition === 'SOCIAL_SPORTS_TYPE_SWITCH') {
+      console.log(`🔄 Platform TYPE changed: ${currentPlatform} → ${detectedPlatform}`);
+      await switchPlatformContext(detectedPlatform);
+
+      if (detectedIsSocial) {
+        await loadSocialJobsAndToggle(detectedPlatform);
+      } else {
+        resetSportsViewForNewTab();
       }
     }
-    // --------------------------------------------------
-    // CASE 2: Social platform changed (YouTube → Instagram)
-    // --------------------------------------------------
-    else if (isSocialPlatform(detectedPlatform) && detectedPlatform !== currentPlatform) {
+    // CASE: Social platform changed (YouTube → Instagram)
+    else if (tabChangeTransition === 'SOCIAL_PLATFORM_SWITCH') {
       console.log(`🔄 Social platform changed: ${currentPlatform} → ${detectedPlatform}`);
-      setCurrentPlatform(detectedPlatform, 'handleTabChange:socialChange');
-
-      // Clear screenshot and language chips when changing social platforms
-      clearScreenshot();
-      clearAllLanguageChips();
-
-      // Update dropdowns for new social platform
-      displayUi(detectedPlatform, url);
-
-      const urls = await getAllJobs(detectedPlatform);
-      console.log(`📋 Loaded ${urls.length} URLs for ${detectedPlatform}`);
-      populateSimpleUrlList(urls, detectedPlatform);
-
-      // Reset toggle to Batch mode before setupToggle
-      resetToggleToBatchMode();
-
-      await setupToggle(url);
+      await switchPlatformContext(detectedPlatform);
+      await loadSocialJobsAndToggle(detectedPlatform, true);
     }
-    // ----------------------------------------------------------
-    // CASE 3: Sports platform tab change (VOD → another VOD)
-    // --------------------------------------------------------
-    else if (!isSocialPlatform(detectedPlatform)) {
+    // CASE: Sports platform tab change (VOD/LIVE URL changed)
+    else if (tabChangeTransition === 'SPORTS_TAB_SWITCH') {
       console.log(`🔄 Sports platform tab changed`);
 
       // Update platform if LIVE/VOD changed
@@ -202,34 +224,11 @@ async function handleTabChange(tabId, url) {
         toggleGroupDisplay('[data-dropdown="tvChannels"]', true, detectedPlatform === PLATFORMS.LIVE);
       }
 
-      // Update URL field
-      if (elements.currentInfringingUrlInput) {
-        elements.currentInfringingUrlInput.value = url;
-      }
-
-      // Clear screenshot and language chips when changing sports tabs
       clearScreenshot();
       clearAllLanguageChips();
-
-      // // ⚠️ HIDE URL SECTIONS - user must click Get URLs again for new tab
-      showElements(["getUrlsBtn"]);
-
-      // Update label text
-      const srcLabel = document.querySelector('label[for="currentInfringingUrlInput"]');
-      if (srcLabel) {
-        srcLabel.innerHTML = 'Linking URL<span style="color: red;">*</span>';
-      }
-
-      // Hide URL sections initially (shown after Get URLs click)
-      // NOTE: screenshotSection is always visible, only source/m3u8 are hidden
-      hideElements(["sourceUrlContainer", "m3u8UrlContainer", "infringingUrlContainer"]);
-
-
-      console.log(`✅ URL sections hidden, Get URLs button shown`);
+      resetSportsViewForNewTab();
     }
-    // --------------------------------------------------
-    // CASE 4: Same social platform, same tab (rare)
-    // --------------------------------------------------
+    // CASE: Same social platform, only URL changed
     else {
       console.log(`✅ Same platform, just updating URL`);
       if (elements.currentInfringingUrlInput) {
@@ -237,7 +236,7 @@ async function handleTabChange(tabId, url) {
       }
 
       // Clear screenshot, chips, and reset toggle on URL change for social platforms
-      if (isSocialPlatform(detectedPlatform)) {
+      if (detectedIsSocial) {
         clearScreenshot();
         clearAllLanguageChips();
         resetToggleToBatchMode();
@@ -863,7 +862,7 @@ async function setupToggle(activeUrl) {
     // }
   }
 
-  toggle.addEventListener("change", async () => {
+  toggle.onchange = async () => {
     const isSingle = toggle.checked;
     toggleLabel.textContent = isSingle ? UI_MESSAGES.UPLOAD_ONE : UI_MESSAGES.UPLOAD_ALL;
 
@@ -871,15 +870,17 @@ async function setupToggle(activeUrl) {
     youtubeUrlList.style.display = isSingle ? "none" : "block";
     screenshotSection.style.display = isSingle ? "block" : "none";
 
-    /// Keep toggle position fixed — use visibility instead of display
+    // Keep toggle position fixed — use visibility instead of display
     validateAndSaveBtn.style.visibility = isSingle ? "hidden" : "visible";
 
     if (isSingle) {
       setToggled(true, 'setupToggle:single');
-      document.getElementById(ELEMENT_IDS.PART1).style.display = "block"
+      document.getElementById(ELEMENT_IDS.PART1).style.display = "block";
       const submitButton = document.getElementById(ELEMENT_IDS.SEND_TO_MEDIASCAN);
-      if (submitButton) submitButton.textContent = UI_MESSAGES.SUBMIT_SINGLE;
-      submitButton.style.display = 'block';
+      if (submitButton) {
+        submitButton.textContent = UI_MESSAGES.SUBMIT_SINGLE;
+        submitButton.style.display = 'block';
+      }
       await refreshScreenshot();
     } else {
       setToggled(false, 'setupToggle:all');
@@ -889,7 +890,7 @@ async function setupToggle(activeUrl) {
       console.log(`here are the ${platform} urls.....`, urls);
       populateSimpleUrlList(urls, platform);
     }
-  });
+  };
 }
 
 // ============ LOGIN & AUTHENTICATION ============
