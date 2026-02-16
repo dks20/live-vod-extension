@@ -70,81 +70,81 @@ export async function getYoutubeUrls() {
   }
 }
 
-/**
- * Save edited URLs for current tab
- */
-export async function saveEditedUrlsForCurrentTab(sourceUrl, m3u8Url, language) {
-  try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    const tabId = tab.id;
-    const currentUrl = tab.url;
+// /**
+//  * Save edited URLs for current tab
+//  */
+// export async function saveEditedUrlsForCurrentTab(sourceUrl, m3u8Url, language) {
+//   try {
+//     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+//     const tabId = tab.id;
+//     const currentUrl = tab.url;
 
-    const editedUrlsData = {
-      tabId: tabId,
-      tabUrl: currentUrl,
-      sourceUrl: sourceUrl,
-      m3u8Url: m3u8Url,
-      language: language,
-      timestamp: Date.now()
-    };
+//     const editedUrlsData = {
+//       tabId: tabId,
+//       tabUrl: currentUrl,
+//       sourceUrl: sourceUrl,
+//       m3u8Url: m3u8Url,
+//       language: language,
+//       timestamp: Date.now()
+//     };
 
-    await chrome.storage.local.set({ editedUrlsData: editedUrlsData });
-    console.log(`💾 Saved edited URLs for tab ${tabId}`);
-  } catch (error) {
-    console.error("❌ Failed to save edited URLs:", error);
-  }
-}
+//     await chrome.storage.local.set({ editedUrlsData: editedUrlsData });
+//     console.log(`💾 Saved edited URLs for tab ${tabId}`);
+//   } catch (error) {
+//     console.error("❌ Failed to save edited URLs:", error);
+//   }
+// }
 
-/**
- * Load edited URLs for current tab
- */
-export async function loadEditedUrlsForCurrentTab() {
-  try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    const tabId = tab.id;
-    const currentUrl = tab.url;
+// /**
+//  * Load edited URLs for current tab
+//  */
+// export async function loadEditedUrlsForCurrentTab() {
+//   try {
+//     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+//     const tabId = tab.id;
+//     const currentUrl = tab.url;
 
-    const result = await chrome.storage.local.get(['editedUrlsData']);
-    let savedData = result.editedUrlsData;
+//     const result = await chrome.storage.local.get(['editedUrlsData']);
+//     let savedData = result.editedUrlsData;
 
-    console.log(`🔄 Checking edited URLs for tab ${tabId}`);
+//     console.log(`🔄 Checking edited URLs for tab ${tabId}`);
 
-    // Check if saved data matches current tab and URL
-    if (savedData &&
-      savedData.tabId === tabId &&
-      savedData.tabUrl === currentUrl) {
-      console.log(`✅ Restoring edited URLs for tab ${tabId}`);
-      return {
-        sourceUrl: savedData.sourceUrl,
-        m3u8Url: savedData.m3u8Url,
-        language: savedData.language
-      };
-    }
+//     // Check if saved data matches current tab and URL
+//     if (savedData &&
+//       savedData.tabId === tabId &&
+//       savedData.tabUrl === currentUrl) {
+//       console.log(`✅ Restoring edited URLs for tab ${tabId}`);
+//       return {
+//         sourceUrl: savedData.sourceUrl,
+//         m3u8Url: savedData.m3u8Url,
+//         language: savedData.language
+//       };
+//     }
 
-    // Clear old data if tab/URL doesn't match
-    if (savedData && (savedData.tabId !== tabId || savedData.tabUrl !== currentUrl)) {
-      await chrome.storage.local.remove("editedUrlsData");
-      console.log(`🗑️ Cleared old data - tab/URL changed`);
-    }
+//     // Clear old data if tab/URL doesn't match
+//     if (savedData && (savedData.tabId !== tabId || savedData.tabUrl !== currentUrl)) {
+//       await chrome.storage.local.remove("editedUrlsData");
+//       console.log(`🗑️ Cleared old data - tab/URL changed`);
+//     }
 
-    return null; // No matching data
-  } catch (error) {
-    console.error("❌ Failed to load edited URLs:", error);
-    return null;
-  }
-}
+//     return null; // No matching data
+//   } catch (error) {
+//     console.error("❌ Failed to load edited URLs:", error);
+//     return null;
+//   }
+// }
 
-/**
- * Clear all edited URLs data
- */
-export async function clearEditedUrlsData() {
-  try {
-    await chrome.storage.local.remove(["editedUrlsData"]);
-    console.log("🗑️ Cleared edited URLs data");
-  } catch (error) {
-    console.error("❌ Failed to clear edited URLs data:", error);
-  }
-}
+// /**
+//  * Clear all edited URLs data
+//  */
+// export async function clearEditedUrlsData() {
+//   try {
+//     await chrome.storage.local.remove(["editedUrlsData"]);
+//     console.log("🗑️ Cleared edited URLs data");
+//   } catch (error) {
+//     console.error("❌ Failed to clear edited URLs data:", error);
+//   }
+// }
 
 /**
  * Save dropdown default selections

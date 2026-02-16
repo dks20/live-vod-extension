@@ -45,13 +45,21 @@
     <div id="part1" style="display: none;">
 
       <!-- Get URLs Button -->
-      <div style="margin-bottom: 10px;">
+      <div style="margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between;">
         <button id="getUrlsBtn" class="btn btn-primary">Get URLs</button>
+
+        <!-- Record Stream Button with Duration Input (hidden by default) -->
+        <!-- <div id="recordStreamContainer" style="display: none; align-items: center; gap: 6px;">
+          <button id="recordStreamBtn" class="btn btn-secondary">Record Stream</button>
+          <input type="number" id="streamDurationInput" min="10" max="60" value="20"
+            style="width: 50px; padding: 4px; border: 1px solid #ccc; border-radius: 4px; text-align: center;" />
+          <span style="font-size: 12px; color: #666;">sec</span>
+        </div> -->
       </div>
 
       <!-- Infringing URL -->
       <div id="infringingUrlContainer" style="display: none; margin-top: 10px; position: relative;">
-        <button id="clearCurrentUrlBtn">Clear Url</button>
+        <!-- <button id="clearCurrentUrlBtn">Clear Url</button> -->
 
         <label for="currentInfringingUrlInput" style="font-weight:bold; display:block; margin-bottom:4px;">Linking
           URL<span style="color: red; margin-left: 2px;">*</span></label>
@@ -125,7 +133,8 @@
             <label class="user-label">Select Client<span style="color: red; margin-left: 2px;">*</span></label>
             <div class="dropdown-caret"></div>
             <div class="dropdown-content">
-              <div class="search-container"><input type="text" class="search-box" placeholder="Search clients..."></div>
+              <div class="search-container"><input type="text" class="search-box" placeholder="Search clients...">
+              </div>
               <div class="dropdown-items"></div>
             </div>
           </div>
@@ -138,7 +147,8 @@
             <label class="user-label">Select Asset<span style="color: red; margin-left: 2px;">*</span></label>
             <div class="dropdown-caret"></div>
             <div class="dropdown-content">
-              <div class="search-container"><input type="text" class="search-box" placeholder="Search assets..."></div>
+              <div class="search-container"><input type="text" class="search-box" placeholder="Search assets...">
+              </div>
               <div class="dropdown-items"></div>
             </div>
           </div>
@@ -175,7 +185,8 @@
             <label class="user-label">Select Search Engine<span style="color: red; margin-left: 2px;">*</span></label>
             <div class="dropdown-caret"></div>
             <div class="dropdown-content">
-              <div class="search-container"><input type="text" class="search-box" placeholder="Search engines..."></div>
+              <div class="search-container"><input type="text" class="search-box" placeholder="Search engines...">
+              </div>
               <div class="dropdown-items"></div>
             </div>
           </div>
@@ -220,7 +231,8 @@
             <div class="dropdown-caret"></div>
             <span class="dropdown-clear-btn" style="display:none;">&times;</span>
             <div class="dropdown-content">
-              <div class="search-container"><input type="text" class="search-box" placeholder="Search Yes/No..."></div>
+              <div class="search-container"><input type="text" class="search-box" placeholder="Search Yes/No...">
+              </div>
               <div class="dropdown-items"></div>
             </div>
           </div>

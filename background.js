@@ -812,7 +812,31 @@ async function collectMediaInfo(tabId, initiator) {
   tabIdToLatest.set(tabId, current);
 }
 
-// ------------------- ✅ YOUTUBE CAPTURE HANDLING -------------------
+
+// ============ SIDE PANEL TAB CHANGE DETECTION ============
+/**
+ * Notify the side panel that the active tab has changed
+ */
+async function notifySidePanelOfTabChange(tabId) {
+  try {
+    // Get tab information
+    const tab = await chrome.tabs.get(tabId);
+
+    // Send message to side panel
+    await chrome.runtime.sendMessage({
+      type: 'TAB_CHANGED',
+      tabId: tabId,
+      url: tab.url
+    });
+
+    console.log(`📢 Notified side panel of tab change: ${tabId}`);
+  } catch (error) {
+    // Side panel might not be open, which is fine
+    console.log('Side panel not active or error:', error.message);
+  }
+}
+
+// ------------------- ✅ YOUTUBE CAPTURE HANDLING + SIDE PANEL NOTIFICATION -------------------
 
 chrome.tabs.onActivated.addListener(async (activeInfo) => {
   // 1. Safety Mechanism: Stop automation if user switches tabs
@@ -822,7 +846,11 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
     currentAutomationTabId = null;
   }
 
-  // 2. YouTube Content Script Injection
+  // 2. Notify Side Panel of Tab Change
+  console.log(`🔄 Tab activated: ${activeInfo.tabId}`);
+  await notifySidePanelOfTabChange(activeInfo.tabId);
+
+  // 3. YouTube Content Script Injection
   try {
     const tab = await chrome.tabs.get(activeInfo.tabId);
     if (!tab.url || !tab.url.includes("youtube.com")) return;
@@ -842,6 +870,16 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
     }
   } catch (err) {
     console.error("⚠️ Error handling YouTube tab activation:", err);
+  }
+});
+
+
+// ------------------- ✅ TAB URL UPDATE NOTIFICATION -------------------
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+  // Only notify when page is complete and it's the active tab
+  if (changeInfo.status === 'complete' && tab.active) {
+    console.log(`🔄 Tab updated: ${tabId}`);
+    await notifySidePanelOfTabChange(tabId);
   }
 });
 

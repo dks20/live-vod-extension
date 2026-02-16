@@ -8,7 +8,7 @@
  * - Client-specific validation (Nagra clients)
  */
 
-import { DROPDOWN_TYPES, CSS_CLASSES, SUCCESS_MESSAGES, isSportsPlatform } from '../config.js';
+import { DROPDOWN_TYPES, CSS_CLASSES, SUCCESS_MESSAGES, isSportsPlatform, getCurrentPlatform } from '../config.js';
 import { displaySuccessMessage, displayLoadingErrorMessage, hideLoadingMessage } from '../utils/ui.js';
 import { saveDropdownDefaults, loadDropdownDefaults, deleteDropdownDefaults, checkIsNagraClient, deleteKeywordDefault } from '../utils/storage.js';
 import { fetchAssets } from '../../api.js';
@@ -177,7 +177,7 @@ async function selectDropdownItem(type, id, label) {
 
   // Handle Multi-Select for Subtitle Language OR Audio Language (only on vod/live)
   if (type === DROPDOWN_TYPES.SUBTITLE_LANGUAGE ||
-    (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && (isSportsPlatform()))) {
+    (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && (isSportsPlatform(getCurrentPlatform())))) {
 
     // Ensure array for audioLanguage if switching from single select
     if (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && !Array.isArray(selectedValues[type])) {
@@ -204,7 +204,7 @@ async function selectDropdownItem(type, id, label) {
     if (item) item.classList.toggle('selected');
 
     // Update input text
-    state.input.value = `${selectedValues[type].length} Selected`;
+    state.input.value = selectedValues[type].length > 0 ? `${selectedValues[type].length} Selected` : '';
     state.input.setAttribute('data-value', JSON.stringify(selectedValues[type]));
 
     // Render chips
@@ -417,7 +417,7 @@ function clearDropdownSelection(type) {
     // However, clearDropdownSelection typically wipes everything.
 
     if (type === DROPDOWN_TYPES.SUBTITLE_LANGUAGE ||
-      (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && (isSportsPlatform()))) {
+      (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && (isSportsPlatform(getCurrentPlatform())))) {
       renderSelectedLanguageChips(type);
     }
   } else {
@@ -596,6 +596,21 @@ async function handleClientSelection(clientId, isSelected = false) {
 export function getSelectedValue(type) {
   return selectedValues[type] || null;
 }
+
+/**
+ * Clear language selections (audio and subtitle)
+ * Used when switching platforms to reset language state
+ */
+export function clearLanguageSelections() {
+  // Reset audio language array
+  selectedValues[DROPDOWN_TYPES.AUDIO_LANGUAGE] = [];
+
+  // Reset subtitle language array
+  selectedValues[DROPDOWN_TYPES.SUBTITLE_LANGUAGE] = [];
+
+  console.log("🗑️ Language selectedValues cleared");
+}
+
 /**
  * Initialize default values functionality  for dropdowns
  */
@@ -762,11 +777,35 @@ export async function initializeDefaultValues() {
  * Render selected language chips
  */
 function renderSelectedLanguageChips(type) {
-  const container = document.getElementById('selected-languages-container');
+  const state = dropdownStates[type];
+  if (!state) return;
+
+  // Restore input visibility (if it was hidden by previous experiment)
+  state.input.style.display = '';
+  // Remove fake select box if exists
+  const selectBox = state.inputGroup.querySelector('.select-box');
+  if (selectBox) selectBox.remove();
+
+
+  // Determine Target Container based on where the dropdown currently is
+  const parentGridId = state.inputGroup.parentElement ? state.inputGroup.parentElement.id : '';
+  let targetContainerId = 'mandatory-chips-container'; // Default
+
+  if (parentGridId === 'non-mandatory-grid') {
+    targetContainerId = 'non-mandatory-chips-container';
+  }
+
+  const container = document.getElementById(targetContainerId);
   if (!container) return;
 
-  container.innerHTML = '';
-  const state = dropdownStates[type];
+  // We append to the shared container, so we need to clear ONLY clarity for this specific type
+  // OR we can wrap chips for this type in a span
+  // Easier approach: Just clear existing chips for this type from BOTH containers first
+
+  // clear from mandatory
+  document.querySelectorAll(`#mandatory-chips-container .chip-${type}`).forEach(el => el.remove());
+  // clear from non-mandatory
+  document.querySelectorAll(`#non-mandatory-chips-container .chip-${type}`).forEach(el => el.remove());
 
   selectedValues[type].forEach(id => {
     // Find label from dropdown items
@@ -774,7 +813,7 @@ function renderSelectedLanguageChips(type) {
     const label = item ? item.textContent : id;
 
     const chip = document.createElement('div');
-    chip.className = 'language-chip';
+    chip.className = `language-chip chip-${type}`; // Add type class for targeting
     chip.innerHTML = `
       ${label}
       <span class="chip-remove" data-id="${id}">&times;</span>

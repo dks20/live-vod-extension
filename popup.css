@@ -178,6 +178,31 @@ body {
   background-color: #f8f9fa;
 }
 
+#recordStreamBtn {
+  background: #17672a;
+  color: white;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  transition: background 0.2s;
+}
+
+#recordStreamBtn:hover {
+  background: #125a22;
+}
+
+#recordStreamBtn:disabled {
+  background: #ccc;
+  cursor: not-allowed;
+}
+
+#streamDurationInput::-webkit-inner-spin-button,
+#streamDurationInput::-webkit-outer-spin-button {
+  opacity: 1;
+}
 
 
 /* Alerts */
@@ -578,7 +603,7 @@ input[type="text"] {
   height: 16px;
 }
 
-/* Clear URL Button Styling */
+/* Clear URL Button Styling
 #clearCurrentUrlBtn {
   position: absolute;
   top: 0;
@@ -599,13 +624,14 @@ input[type="text"] {
   align-items: center;
   justify-content: center;
   min-width: 70px; */
-}
+/* } */
 
-#clearCurrentUrlBtn:hover {
+/* #clearCurrentUrlBtn:hover {
   background: #c82333;
   transform: translateY(-1px);
   box-shadow: 0 2px 4px rgba(220, 53, 69, 0.3);
-}
+} */
+*/
 
 /* Container for toggle + url list */
 #youtube-section {
