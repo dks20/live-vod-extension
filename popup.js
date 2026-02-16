@@ -1530,68 +1530,32 @@ function getFormData(platform = "vod") {
     keyword: document.getElementById('keywordInput')?.value || '',
     season: document.getElementById('seasonInput')?.value || '',
     episode: document.getElementById('episodeInput')?.value || '',
-
-
-    // reportone: true || false,
-    // screenshot: capturedScreenshotBase64 || '',
   };
-  console.log("formData---------------", getSelectedValue('audioLanguage'));
-  // If YouTube or Facebook → return only the base data
-  if (platform === PLATFORMS.YOUTUBE) {
-    if (isToggled()) {
-      return {
-        ...formData,
-        tvChannelId: getSelectedValue('tvChannels'),
-        qualityOfPrintId: getSelectedValue('qualityOfPrint'),
-        urls: [document.getElementById(ELEMENT_IDS.CURRENT_INFRINGING_URL)?.value || ''],
-        singleSend: true
-      };
-    } else if (!isToggled()) {
-      return {
-        ...formData,
-        qualityOfPrintId: getSelectedValue('qualityOfPrint'),
-        tvChannelId: getSelectedValue('tvChannels'),
-        // subtitleLanguageId: getSelectedValue('subtitleLanguage'),
-        singleSend: false
-      };
-    }
+
+  const currentInfringingUrl = document.getElementById(ELEMENT_IDS.CURRENT_INFRINGING_URL)?.value || '';
+  const isSingleMode = isToggled();
+
+  const socialFieldMap = {
+    [PLATFORMS.YOUTUBE]: ['qualityOfPrint', 'tvChannels'],
+    [PLATFORMS.INSTAGRAM]: ['qualityOfPrint', 'subtitleLanguage'],
+    [PLATFORMS.FACEBOOK]: ['qualityOfPrint', 'subtitleLanguage']
+  };
+
+  if (socialFieldMap[platform]) {
+    const socialPayload = socialFieldMap[platform].reduce((acc, fieldName) => {
+      const fieldId = `${fieldName}Id`;
+      acc[fieldId] = getSelectedValue(fieldName);
+      return acc;
+    }, {});
+
+    return {
+      ...formData,
+      ...socialPayload,
+      ...(isSingleMode ? { urls: [currentInfringingUrl] } : {}),
+      singleSend: isSingleMode
+    };
   }
-  if (platform === PLATFORMS.INSTAGRAM) {
-    if (isToggled()) {
-      return {
-        ...formData,
-        qualityOfPrintId: getSelectedValue('qualityOfPrint'),
-        subtitleLanguageId: getSelectedValue('subtitleLanguage'),
-        urls: [document.getElementById(ELEMENT_IDS.CURRENT_INFRINGING_URL)?.value || ''],
-        singleSend: true
-      };
-    } else if (!isToggled()) {
-      return {
-        ...formData,
-        qualityOfPrintId: getSelectedValue('qualityOfPrint'),
-        subtitleLanguageId: getSelectedValue('subtitleLanguage'),
-        singleSend: false
-      };
-    }
-  }
-  if (platform === PLATFORMS.FACEBOOK) {
-    if (isToggled()) {
-      return {
-        ...formData,
-        qualityOfPrintId: getSelectedValue('qualityOfPrint'),
-        subtitleLanguageId: getSelectedValue('subtitleLanguage'),
-        urls: [document.getElementById(ELEMENT_IDS.CURRENT_INFRINGING_URL)?.value || ''],
-        singleSend: true
-      };
-    } else if (!isToggled()) {
-      return {
-        ...formData,
-        subtitleLanguageId: getSelectedValue('subtitleLanguage'),
-        qualityOfPrintId: getSelectedValue('qualityOfPrint'),
-        singleSend: false
-      };
-    }
-  }
+
   // Otherwise (default or others) → add extra fields
   if (isSportsPlatform(platform)) {
 
@@ -1615,7 +1579,7 @@ function getFormData(platform = "vod") {
       websiteLanguageId: getSelectedValue('websiteLanguage'),
       qualityOfPrintId: getSelectedValue('qualityOfPrint'),
       searchEngineId: getSelectedValue('searchEngine'),
-      infringingUrl: document.getElementById(ELEMENT_IDS.CURRENT_INFRINGING_URL)?.value || '',
+      infringingUrl: currentInfringingUrl,
       sourceUrl: isSourceValid ? sourceValue : isM3u8Valid ? m3u8Value : "",
       otherSourceurls: (() => {
         const extraSourceRaw = document.getElementById(ELEMENT_IDS.EXTRA_SOURCE_URL_INPUT)?.value || "";
@@ -1628,6 +1592,8 @@ function getFormData(platform = "vod") {
       m3u8Url: document.getElementById(ELEMENT_IDS.CURRENT_M3U8_URL)?.value || '',
     };
   }
+
+  return formData;
 }
 
 // ============ DDL DOMAIN EXTRACTION FUNCTIONALITY ============
@@ -1903,28 +1869,28 @@ function setupKeywordListeners() {
  * Setup form-related listeners
  */
 function setupFormListeners() {
-  // Submit button
   const submitBtn = document.getElementById(ELEMENT_IDS.SEND_TO_MEDIASCAN);
-  const platform = getCurrentPlatform();
+  if (!submitBtn) return;
 
-  if (submitBtn && isSportsPlatform(platform)) {
-    submitBtn.addEventListener('click', () => submitForm(getScreenshot()));
-  }
-  else if (submitBtn && isSocialPlatform(platform)) {
-    console.log("@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@ youtube submit button found");
-    submitBtn.addEventListener('click', async () => {
+  submitBtn.onclick = async () => {
+    const platform = getCurrentPlatform();
+
+    if (isSportsPlatform(platform)) {
+      await submitForm(getScreenshot());
+      return;
+    }
+
+    if (isSocialPlatform(platform)) {
       if (isToggled()) {
-        console.log(" youtube toggled submit button clicked");
-        submitForm(getScreenshot());
+        await submitForm(getScreenshot());
       } else {
-        console.log("youtube untoggled submit button clicked");
-        await submityoutubeForm(platform);
+        await submitYoutubeForm(platform);
       }
-    });
-  }
+    }
+  };
 }
 
-async function submityoutubeForm(platform) {
+async function submitYoutubeForm(platform) {
   const submitButton = document.getElementById('sendToMediaScan');
   if (!submitButton) {
     console.error("Submit button not found");
