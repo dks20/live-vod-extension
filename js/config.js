@@ -17,6 +17,7 @@ export let currentPlatform = "vod"  //default page
 export let istoggled = false; // Toggle state for reporting one/all URLs
 export let userId = null;  // Current user ID from login
 export let capturedScreenshotBase64 = null; // Base64 encoded screenshot captured from content script
+export let capturedVideoBase64 = null; // Base64 encoded video captured from MSE
 export const API_ENDPOINT = '172.168.1.64';
 
 // Helper Functions for State Management
@@ -30,6 +31,8 @@ export const setUserId = (id) => { userId = id; };
 export const getUserId = () => userId;
 export const setCapturedScreenshot = (val) => { capturedScreenshotBase64 = val; };
 export const getScreenshot = () => capturedScreenshotBase64;
+export const setCapturedVideo = (val) => { capturedVideoBase64 = val; };
+export const getCapturedVideo = () => capturedVideoBase64;
 export const indentifyCurrentPage = (p) => {
     if (p.includes("youtube.com")) {
         return PLATFORMS.YOUTUBE;

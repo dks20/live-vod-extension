@@ -61,7 +61,7 @@ function getExt(url) {
 // If the new URL is different from the stored one, it also scrapes
 // additional info (language, iframe) from the page.
 // ------------------------------------------------------------------
-async function setLatestForTab(tabId, url, initiator = '') {
+async function setLatestMediaUrlForTab(tabId, url, initiator = '') {
   if (tabId < 0 || !url) return;
   const ext = getExt(url);
   if (!['m3u8', 'ts', 'flv', 'mp4'].includes(ext)) return;
@@ -175,7 +175,7 @@ chrome.webRequest.onBeforeRequest.addListener(async (details) => {
     }
   }
 
-  if (tabId != null && tabId >= 0) setLatestForTab(tabId, url, details.initiator || '');
+  if (tabId != null && tabId >= 0) setLatestMediaUrlForTab(tabId, url, details.initiator || '');
 }, { urls: ["<all_urls>"] });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
@@ -209,7 +209,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       iframeSrc: data.iframeSrc ?? null
     });
 
-    // =============================================================================================================    
+    //=============================================================================================================    
 
   } else if (message.type === "RESOLVE_IP") {
     const hostname = new URL(message.url).hostname;
@@ -256,7 +256,84 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  // =============================================================================================================    
+  //=============================================================================================================    
+
+  // --- MSE RECORDER BACKGROUND LOGIC START ---
+  else if (message.type === 'SET_TARGET_TAB') {
+    // Popup sets the target tab on open
+    // In our case we will use message.tabId directly instead of a global
+    // But since the original extension used global currentTargetTabId, we will add it to the background script
+    if (typeof self.__mseCurrentTargetTabId === 'undefined') {
+      self.__mseCurrentTargetTabId = null;
+    }
+    self.__mseCurrentTargetTabId = message.tabId;
+
+    // Scripts are injected by manifest so no need to injectScripts here
+    sendResponse({ success: true });
+    return true;
+  }
+
+  else if (message.type === 'GET_TARGET_TAB') {
+    sendResponse({ tabId: self.__mseCurrentTargetTabId || null });
+    return true;
+  }
+
+  else if (message.type === 'GET_STATS') {
+    const tabId = self.__mseCurrentTargetTabId;
+    if (!tabId) { sendResponse({ segments: 0, size: 0, duration: 0, recording: false }); return true; }
+
+    // sendToAllFrames utility rewritten for inside the listener
+    (async () => {
+      let frames = [];
+      try { frames = await chrome.webNavigation.getAllFrames({ tabId }) || []; } catch (_) { }
+      const results = await Promise.all(
+        frames.map(f => chrome.tabs.sendMessage(tabId, { type: 'GET_STATS' }, { frameId: f.frameId }).catch(() => null))
+      );
+      const filtered = results.filter(Boolean);
+      const best = filtered.reduce((a, b) => (b?.size || 0) > (a?.size || 0) ? b : a,
+        { segments: 0, size: 0, duration: 0, recording: false });
+      sendResponse(best);
+    })();
+    return true;
+  }
+
+  else if (message.type === 'START_CAPTURE') {
+    const tabId = self.__mseCurrentTargetTabId;
+    if (!tabId) { sendResponse({ error: 'No tab selected' }); return true; }
+
+    (async () => {
+      let frames = [];
+      try { frames = await chrome.webNavigation.getAllFrames({ tabId }) || []; } catch (_) { }
+      const results = await Promise.all(
+        frames.map(f => chrome.tabs.sendMessage(tabId, { type: 'START_CAPTURE' }, { frameId: f.frameId }).catch(() => null))
+      );
+      const filtered = results.filter(Boolean);
+      const best = filtered.find(r => r?.success) || filtered[0] || { error: 'No response from any frame' };
+      sendResponse(best);
+    })();
+    return true;
+  }
+
+  else if (message.type === 'STOP_CAPTURE') {
+    const tabId = self.__mseCurrentTargetTabId;
+    if (!tabId) { sendResponse({ error: 'No tab set' }); return true; }
+
+    chrome.scripting.executeScript({
+      target: { tabId: tabId, allFrames: true },
+      world: 'MAIN',
+      func: async () => {
+        if (typeof window.__MSE_TRIGGER_DOWNLOAD__ !== 'function') return null;
+        return await window.__MSE_TRIGGER_DOWNLOAD__();
+      }
+    }).then(results => {
+      const best = results?.find(r => r?.result?.success);
+      sendResponse(best?.result || { error: 'No active recorder. Is video playing?' });
+    }).catch(e => sendResponse({ error: e.message }));
+    return true;
+  }
+  // --- MSE RECORDER BACKGROUND LOGIC END ---
+
+  //=============================================================================================================    
 
   else if (message.type === "SAVE_JOB") {
     console.log("💾 Saving job in background:", message);
@@ -272,7 +349,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       });
     return true; // ✅ Keep channel open for async response
 
-    // =============================================================================================================     
+    //=============================================================================================================     
 
   } else if (message.action === "openAndCapture" && message.platform) {
     // const urls = message.urls || [];

@@ -612,6 +612,59 @@ export function clearLanguageSelections() {
 }
 
 /**
+ * Clear ALL language chip UI elements and reset language dropdown selections.
+ *
+ * This is called when the user switches between platforms (e.g. YouTube → VOD)
+ * to prevent language chips from the previous session persisting into the new one.
+ *
+ * It does three things:
+ *  1. Resets the underlying selectedValues state via clearLanguageSelections()
+ *  2. Clears the chip DOM elements from both the mandatory and non-mandatory containers
+ *  3. Resets the audio and subtitle dropdown inputs so they appear empty
+ */
+export function clearAllLanguageChips() {
+  // Step 1: Reset internal selectedValues state for audio + subtitle languages
+  clearLanguageSelections();
+
+  // Step 2: Remove all rendered chip elements from the mandatory chips container
+  const mandatoryContainer = document.getElementById('mandatory-chips-container');
+  if (mandatoryContainer) {
+    mandatoryContainer.innerHTML = '';
+  }
+
+  // Step 3: Remove all rendered chip elements from the non-mandatory chips container
+  const nonMandatoryContainer = document.getElementById('non-mandatory-chips-container');
+  if (nonMandatoryContainer) {
+    nonMandatoryContainer.innerHTML = '';
+  }
+
+  // Step 4: Reset audio language dropdown input to empty (removes selected value display)
+  const audioLangInput = document.querySelector('[data-dropdown="audioLanguage"] .dropdown-input');
+  if (audioLangInput) {
+    audioLangInput.value = '';
+    audioLangInput.removeAttribute('data-value');
+
+    // Also remove the 'selected' CSS class from all audio language items so
+    // the dropdown list doesn't still show them as checked after clearing
+    const audioItems = document.querySelectorAll('[data-dropdown="audioLanguage"] .dropdown-item.selected');
+    audioItems.forEach(item => item.classList.remove('selected'));
+  }
+
+  // Step 5: Reset subtitle language dropdown input to empty
+  const subtitleLangInput = document.querySelector('[data-dropdown="subtitleLanguage"] .dropdown-input');
+  if (subtitleLangInput) {
+    subtitleLangInput.value = '';
+    subtitleLangInput.removeAttribute('data-value');
+
+    // Remove selected state from all subtitle language items
+    const subtitleItems = document.querySelectorAll('[data-dropdown="subtitleLanguage"] .dropdown-item.selected');
+    subtitleItems.forEach(item => item.classList.remove('selected'));
+  }
+
+  console.log("🗑️ All language chips and dropdown selections cleared");
+}
+
+/**
  * Initialize default values functionality  for dropdowns
  */
 export async function initializeDefaultValues() {

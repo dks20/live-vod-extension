@@ -1,0 +1,160 @@
+/**
+ * Form Module — js/modules/form.js
+ *
+ * Responsible for reading form inputs and assembling the data payload
+ * that gets submitted to the Mediascan backend.
+ *
+ * Why a separate module?
+ *  - getFormData is called from multiple places (submitForm, Validate & Save,
+ *    submitYoutubeForm) so centralising it here avoids duplication.
+ *  - The payload shape differs between social platforms (YouTube / Instagram /
+ *    Facebook) and sports platforms (VOD / LIVE), so the branching logic here
+ *    is easier to understand and maintain in isolation.
+ *
+ * Exports:
+ *  - getFormData(platform, dependencies) — the main public function
+ */
+
+// ---- Platform helpers and constants ----
+import {
+    PLATFORMS,
+    ELEMENT_IDS,
+    isSocialPlatform,
+    isSportsPlatform,
+    isToggled
+} from '../config.js';
+
+// ---- Dropdown selection reader ----
+import { getSelectedValue } from './dropdowns.js';
+
+// ---- Cached DOM element references ----
+import { elements } from './dom.js';
+
+
+// ============================================================
+// getFormData
+// ============================================================
+
+/**
+ * Assemble the form payload for the currently active platform.
+ *
+ * Reads all relevant inputs (dropdowns, text fields, toggles) and returns a
+ * plain object ready to be passed to the API submission function.
+ *
+ * The shape of the returned object varies by platform:
+ *  - Social platforms (YouTube / Instagram / Facebook) include platform-specific
+ *    fields (e.g. qualityOfPrint, subtitleLanguage) and an optional single-URL
+ *    array when in "Single" toggle mode.
+ *  - Sports platforms (VOD / LIVE) include source URL, M3U8 URL, note, DDL
+ *    fields, and extra source URLs.
+ *  - Any other platform returns only the base fields.
+ *
+ * @param {string}   platform       - Active platform key (e.g. "youtube", "vod", "live")
+ * @param {Object}   dependencies           - Injected dependencies to avoid circular imports:
+ *   @param {string|null} dependencies.userId          - Logged-in user ID from popup.js state
+ *   @param {Function}    dependencies.getSelectedSourceUrl - Returns the currently selected source URL
+ *
+ * @returns {Object} The assembled form payload ready for API submission.
+ */
+export function getFormData(platform = 'vod', dependencies = {}) {
+    const { userId = null, getSelectedSourceUrl } = dependencies;
+
+    // ------------------------------------------------------------------
+    // BASE FIELDS — common across all platforms
+    // ------------------------------------------------------------------
+    const formData = {
+        userId,                                                   // Authenticated user ID
+        clientId: getSelectedValue('client'),              // Selected client
+        assetId: getSelectedValue('asset'),               // Selected asset / title
+        countryId: getSelectedValue('country'),             // Reporting country
+        infringementId: getSelectedValue('infringement'),        // Type of infringement
+        audioLanguageId: getSelectedValue('audioLanguage'),       // Audio language(s)
+        clientShare: getSelectedValue('clientShare'),         // Rights share (Yes/No)
+        keyword: document.getElementById('keywordInput')?.value || '',
+        season: document.getElementById('seasonInput')?.value || '',
+        episode: document.getElementById('episodeInput')?.value || '',
+    };
+
+    // The current infringing / source URL displayed in the URL input
+    const currentInfringingUrl = document.getElementById(ELEMENT_IDS.CURRENT_INFRINGING_URL)?.value || '';
+
+    // Whether the user has toggled to "Single" (Submit one URL) mode
+    const isSingleMode = isToggled();
+
+    // ------------------------------------------------------------------
+    // SOCIAL PLATFORM FIELDS (YouTube / Instagram / Facebook)
+    // ------------------------------------------------------------------
+    if (isSocialPlatform(platform)) {
+        // Each social platform has slightly different optional fields.
+        // This map drives which extra dropdown values to include.
+        const socialFieldMap = {
+            [PLATFORMS.YOUTUBE]: ['qualityOfPrint', 'tvChannels'],
+            [PLATFORMS.INSTAGRAM]: ['qualityOfPrint', 'subtitleLanguage'],
+            [PLATFORMS.FACEBOOK]: ['qualityOfPrint', 'subtitleLanguage'],
+        };
+
+        // Build the social-specific part of the payload dynamically
+        // (avoids a big switch/case for each platform)
+        const socialPayload = (socialFieldMap[platform] || []).reduce((acc, fieldName) => {
+            const fieldId = `${fieldName}Id`;
+            acc[fieldId] = getSelectedValue(fieldName);
+            return acc;
+        }, {});
+
+        return {
+            ...formData,
+            ...socialPayload,
+            // In Single mode, include the current URL so only one is submitted
+            ...(isSingleMode ? { urls: [currentInfringingUrl] } : {}),
+            singleSend: isSingleMode,
+        };
+    }
+
+    // ------------------------------------------------------------------
+    // SPORTS PLATFORM FIELDS (VOD / LIVE)
+    // ------------------------------------------------------------------
+    if (isSportsPlatform(platform)) {
+        const m3u8Value = elements.currentM3u8UrlInput?.value?.trim() || '';
+        const sourceValue = getSelectedSourceUrl?.() || '';
+
+        // Validate that the source URL isn't a placeholder message
+        const INVALID_PLACEHOLDERS = [
+            'No iframe URLs found',
+            'No iframe or stream URLs found',
+            'Loading...',
+            'Error fetching URLs',
+        ];
+        const isSourceValid = sourceValue && !INVALID_PLACEHOLDERS.includes(sourceValue);
+
+        // Validate that the M3U8 URL isn't a placeholder message
+        const INVALID_M3U8 = ['No HLS URLs found', 'Loading...', 'Error fetching URLs'];
+        const isM3u8Valid = m3u8Value && !INVALID_M3U8.includes(m3u8Value);
+
+        // Parse extra source URLs from the textarea (one per line)
+        const extraSourceRaw = document.getElementById(ELEMENT_IDS.EXTRA_SOURCE_URL_INPUT)?.value || '';
+        const otherSourceurls = extraSourceRaw.split('\n').map(s => s.trim()).filter(Boolean);
+
+        return {
+            ...formData,
+            tvChannelId: getSelectedValue('tvChannels'),
+            websiteLanguageId: getSelectedValue('websiteLanguage'),
+            qualityOfPrintId: getSelectedValue('qualityOfPrint'),
+            searchEngineId: getSelectedValue('searchEngine'),
+            infringingUrl: currentInfringingUrl,
+            // Prefer source URL; fall back to M3U8 URL if source not available
+            sourceUrl: isSourceValid ? sourceValue : isM3u8Valid ? m3u8Value : '',
+            otherSourceurls,
+            note: document.getElementById('noteInput')?.value || '',
+            ddlIndex1: document.getElementById('ddlInput1')?.value || '',
+            ddlIndex2: document.getElementById('ddlInput2')?.value || '',
+            ddlIndex3: document.getElementById('ddlInput3')?.value || '',
+            m3u8Url: document.getElementById(ELEMENT_IDS.CURRENT_M3U8_URL)?.value || '',
+        };
+    }
+
+    // ------------------------------------------------------------------
+    // FALLBACK — return only base fields for unrecognised platforms
+    // ------------------------------------------------------------------
+    console.warn(`⚠️ getFormData: unrecognised platform "${platform}", returning base fields only`);
+    return formData;
+}

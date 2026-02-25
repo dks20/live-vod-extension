@@ -6,11 +6,11 @@ console.log("Content script is running");
 console.log("Content script is running on:", window.location.href);
 
 if (document.readyState === "loading") {
-  console.log("Document is loading",document.readyState);
-  document.addEventListener("DOMContentLoaded",isYoutubePage);
+  console.log("Document is loading", document.readyState);
+  document.addEventListener("DOMContentLoaded", isYoutubePage);
 } else {
-  console.log("Document is loaded",document.readyState);
-//   initEmailSearch();
+  console.log("Document is loaded", document.readyState);
+  //   initEmailSearch();
 }
 
 function isYoutubePage() {
@@ -18,39 +18,39 @@ function isYoutubePage() {
     console.log("Youtube page detected.");
     initYouTubeCaptureButtons(); // initial call for already-loaded videos
     // searchInterval = setInterval(addCaptureButtons, 500); // Check every 500ms
-  }else {
+  } else {
     console.log("Not a Youtube page.");
   }
 }
 
 function pageOrIframeMatchesInitiator(initiator) {
-    try {
-        if (typeof initiator === 'string' && initiator) {
-            if (window.location.href.startsWith(initiator)) return true;
-            const frames = document.getElementsByTagName('iframe');
-            for (const f of frames) {
-                if (f.src && f.src.startsWith(initiator)) return true;
-            }
-        }
-    } catch (_) { /* ignore */ }
-    return false;
+  try {
+    if (typeof initiator === 'string' && initiator) {
+      if (window.location.href.startsWith(initiator)) return true;
+      const frames = document.getElementsByTagName('iframe');
+      for (const f of frames) {
+        if (f.src && f.src.startsWith(initiator)) return true;
+      }
+    }
+  } catch (_) { /* ignore */ }
+  return false;
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (message.command === 'probeMediaUrl') {
-        const { url, initiator } = message;
-        let match = false;
-        if (url && seenMedia.has(url)) match = true;
-        if (!match && initiator) match = pageOrIframeMatchesInitiator(initiator);
-        sendResponse({ match });
-    }
-    // ✅ Part 2 — YouTube Capture Button Injection
-    if (message.action === 'youtube') {
-        console.log("🎬 Injecting YouTube capture buttons...");
-        initYouTubeCaptureButtons();
-        sendResponse({ status: "injection started" });
-    }
-    // return true only if planning async sendResponse
+  if (message.command === 'probeMediaUrl') {
+    const { url, initiator } = message;
+    let match = false;
+    if (url && seenMedia.has(url)) match = true;
+    if (!match && initiator) match = pageOrIframeMatchesInitiator(initiator);
+    sendResponse({ match });
+  }
+  // ✅ Part 2 — YouTube Capture Button Injection
+  if (message.action === 'youtube') {
+    console.log("🎬 Injecting YouTube capture buttons...");
+    initYouTubeCaptureButtons();
+    sendResponse({ status: "injection started" });
+  }
+  // return true only if planning async sendResponse
 });
 
 // ✅ Track processed video cards to prevent duplicate buttons
@@ -99,30 +99,30 @@ async function addCaptureButtons() {
     processedCards.add(card); // ✅ mark as done
 
     btn.addEventListener("click", async (e) => {
-    e.stopPropagation();
-    e.preventDefault();
+      e.stopPropagation();
+      e.preventDefault();
 
-    const rawUrl = "https://www.youtube.com" + link.getAttribute("href");
+      const rawUrl = "https://www.youtube.com" + link.getAttribute("href");
 
-    // --- CLEAN URL ---
-    // Remove everything after "&"
-    let trimmedUrl = rawUrl.split("&")[0];
+      // --- CLEAN URL ---
+      // Remove everything after "&"
+      let trimmedUrl = rawUrl.split("&")[0];
 
-    // Add "/" at the end
-    let videoUrl = trimmedUrl.endsWith("/") ? trimmedUrl : trimmedUrl + "/";
-    console.log("🎥 Capture clicked:", videoUrl);
+      // Add "/" at the end
+      let videoUrl = trimmedUrl.endsWith("/") ? trimmedUrl : trimmedUrl + "/";
+      console.log("🎥 Capture clicked:", videoUrl);
 
-    // --- Store the original button state for resetting ---
-    const originalText = btn.textContent;
-    const originalBackground = btn.style.background;
+      // --- Store the original button state for resetting ---
+      const originalText = btn.textContent;
+      const originalBackground = btn.style.background;
 
-      try { 
-          
+      try {
+
         const response = await chrome.runtime.sendMessage(
           { type: "SAVE_JOB", url: videoUrl, platform: "youtube" }
         )
         console.log("Response from background:", response);
- 
+
         if (response?.status === "exists") {
           alert("This URL is already saved.");
         } else if (response?.status === "limit") {
@@ -135,36 +135,36 @@ async function addCaptureButtons() {
           console.error("❌ Error saving job:");
           btn.textContent = "Error!";
           btn.style.background = "#dc3545";
-        }    
+        }
 
         // Reset button after  seconds
-        setTimeout(() => { 
+        setTimeout(() => {
           btn.textContent = originalText;
-          btn.style.background = originalBackground;  
+          btn.style.background = originalBackground;
         }, 1000);
 
       } catch (error) {
-          console.error("Error saving URL to local storage:", error);
-          
-          // --- Error Feedback ---
-          btn.textContent = "Error!";    
-          btn.style.background = "#dc3545"; // Darker red / Error red
+        console.error("Error saving URL to local storage:", error);
 
-          // Reset button after 1 seconds
-          setTimeout(() => {
-              btn.textContent = originalText;
-              btn.style.background = originalBackground;
-          }, 1000);
+        // --- Error Feedback ---
+        btn.textContent = "Error!";
+        btn.style.background = "#dc3545"; // Darker red / Error red
+
+        // Reset button after 1 seconds
+        setTimeout(() => {
+          btn.textContent = originalText;
+          btn.style.background = originalBackground;
+        }, 1000);
       }
     });
-  });    
+  });
 }
-              
-  
+
+
 
 // 👀 Observe YouTube DOM changes
 function observeYouTubeDOM() {
-  let timeoutId = null; 
+  let timeoutId = null;
 
   const observer = new MutationObserver(() => {
     // debounce — wait a bit before re-checking
@@ -176,46 +176,82 @@ function observeYouTubeDOM() {
 
   observer.observe(document.body, {
     childList: true,
-    subtree: true   
+    subtree: true
   });
-   
+
   console.log("🔍 YouTube MutationObserver started");
-}   
+}
 
 
-          // // 1. Get the current list from storage
-          // const result = await chrome.storage.local.get([storageKey]);
-          
-          // // 2. Initialize an empty array if it doesn't exist
-          // let urls = result[storageKey] || [];
+// // 1. Get the current list from storage
+// const result = await chrome.storage.local.get([storageKey]);
 
-          // // --- New Check 1: Check for Duplicates ---
-          // if (urls.some(item => item.url === videoUrl)) {
-          //   alert("This URL is already saved.");
-          //   return;
-          // }
+// // 2. Initialize an empty array if it doesn't exist
+// let urls = result[storageKey] || [];
 
-          // // --- New Check 2: Check if the list is full ---
-          // if (urls.length >= maxUrls) {
-          //     alert("You have reached the maximum limit of saved URLs");
-          //     return; // Stop execution
-          // }
-          
-          // // --- If all checks pass, add the URL ---
-          // // 4. Add the new URL to the end of the list with status
-          // urls.push({ url: videoUrl, status: "pending" });
-          
-          // // 5. Save the updated list back to storage
-          // await chrome.storage.local.set({ [storageKey]: urls });
+// // --- New Check 1: Check for Duplicates ---
+// if (urls.some(item => item.url === videoUrl)) {
+//   alert("This URL is already saved.");
+//   return;
+// }
 
-          // console.log("✅ URL saved. Current list:", urls);
+// // --- New Check 2: Check if the list is full ---
+// if (urls.length >= maxUrls) {
+//     alert("You have reached the maximum limit of saved URLs");
+//     return; // Stop execution
+// }
 
-          // // --- Success Feedback ---
-          // btn.textContent = "Saved!";
-          // btn.style.background = "#28a745"; // Green
+// // --- If all checks pass, add the URL ---
+// // 4. Add the new URL to the end of the list with status
+// urls.push({ url: videoUrl, status: "pending" });
 
-        // const response = await chrome.runtime.sendMessage({
-        //   type: "SAVE_JOB",
-        //   url: videoUrl,
-        //   platform,
-        // });
+// // 5. Save the updated list back to storage
+// await chrome.storage.local.set({ [storageKey]: urls });
+
+// console.log("✅ URL saved. Current list:", urls);
+
+// // --- Success Feedback ---
+// btn.textContent = "Saved!";
+// btn.style.background = "#28a745"; // Green
+
+//   type: "SAVE_JOB",
+//   url: videoUrl,
+//   platform,
+// });
+
+// ==========================================
+// MSE Recorder - Content Bridge (ISOLATED)
+// ==========================================
+if (!window.__MSE_CONTENT_BRIDGE__) {
+  window.__MSE_CONTENT_BRIDGE__ = true;
+
+  let msgId = 0;
+
+  function sendToHook(type) {
+    return new Promise((resolve) => {
+      const id = ++msgId;
+      const handler = (e) => {
+        if (e.data && e.data.type === '__MSE_RESULT__' && e.data.id === id) {
+          window.removeEventListener('message', handler);
+          resolve(e.data.result);
+        }
+      };
+      window.addEventListener('message', handler);
+      window.postMessage({ type, id }, '*');
+    });
+  }
+
+  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg.type === 'START_CAPTURE') {
+      sendToHook('__MSE_START__').then(r => sendResponse(r || { success: true }));
+      return true;
+    }
+    if (msg.type === 'GET_STATS') {
+      sendToHook('__MSE_STATS__').then(r => sendResponse(r || { segments: 0, size: 0, duration: 0 }));
+      return true;
+    }
+    // STOP_CAPTURE is handled directly by bg.js via executeScript — no relay needed
+  });
+
+  console.log('[Content] MSE bridge ready');
+}
