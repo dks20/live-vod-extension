@@ -10,15 +10,15 @@
 
 <body>
   <div class="container"
-    style="width: 40rem; background: white; border-radius: 2px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); padding: 5px 10px;">
+    style="width: 100%; padding: 12px; background: rgba(255, 255, 255, 0.45); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border-radius: 12px; box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1); border: 1px solid rgba(255, 255, 255, 0.8);">
 
     <!-- Header -->
     <div
-      style="display: flex; align-items: center; justify-content: space-between; border-radius: 10px; background-color: #e7ebe8; padding: 8px; border-bottom: 2px solid #e9ecef; margin-bottom: 5px;">
+      style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; border-radius: 10px; background-color: #f7f8f9; padding: 10px; border-bottom: 1px solid #e9ecef; margin-bottom: 10px;">
       <div style="display: flex; align-items: center;">
         <img src="icons/ipHouseLogo.png" height="20" width="90" />
-        <div style="color: #0d244b; margin-left: 10px; font-size: 1.1rem; font-weight: bold; margin-top: 6px;">
-          MediaScan Chrome Extension
+        <div style="color: #0d244b; margin-left: 10px; font-size: 1.1rem; font-weight: bold; margin-top: 4px;">
+          MediaScan
         </div>
       </div>
       <div id="liveVodContainer" style="display: flex; align-items: center; gap: 6px;">
@@ -45,12 +45,13 @@
     <div id="part1" style="display: none;">
 
       <!-- Get URLs Button -->
-      <div style="margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between;">
+      <div
+        style="margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
         <button id="getUrlsBtn" class="btn btn-primary">Get URLs</button>
 
-        <div style="display: flex; align-items: center; gap: 14px;">
+        <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: flex-end;">
           <div id="info"
-            style="font-size: 13px; font-weight: 600; color: #555; text-align: right; max-width: 250px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+            style="font-size: 13px; font-weight: 600; color: #555; text-align: right; max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
           </div>
           <button id="recordBtn" title="Record Stream"
             style="display: none; align-items: center; gap: 10px; padding: 6px 16px; border: 1px solid #d1d5db; border-radius: 20px; font-size: 12px; font-weight: 700; cursor: pointer; background: #ffffff; color: #374151; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05); transition: all 0.2s ease;">
@@ -70,51 +71,52 @@
       </div>
 
       <!-- Infringing URL -->
-      <div id="infringingUrlContainer" style="display: none; margin-top: 10px; position: relative;">
-        <!-- <button id="clearCurrentUrlBtn">Clear Url</button> -->
-
-        <label for="currentInfringingUrlInput" style="font-weight:bold; display:block; margin-bottom:4px;">Linking
-          URL<span style="color: red; margin-left: 2px;">*</span></label>
-        <div style="display: flex; align-items: center;">
-          <input type="text" id="currentInfringingUrlInput" value="Loading..." readonly
-            style="flex: 1; padding: 6px; font-size: 12px; border: 1px solid #ccc; border-radius: 4px; background: #f9f9f9;">
-        </div>
+      <div id="infringingUrlContainer" class="input-group text-field"
+        style="display: none; margin-top: 14px; position: relative;">
+        <input type="text" id="currentInfringingUrlInput" class="input" value="Loading..." readonly
+          style="width: 100%;">
+        <label for="currentInfringingUrlInput" class="user-label"
+          style="font-size: 0.9rem; font-weight: bold; top: -10px;">Linking URL<span
+            style="color: red; margin-left: 2px;">*</span></label>
       </div>
 
       <!-- Source URL -->
-      <div id="sourceUrlContainer" style="display: none; margin-top: 10px;">
-        <label for="currentSourceUrlInput" style="font-weight:bold; display:block; margin-bottom:4px;">Host URL<span
-            style="color: red; margin-left: 2px;">*</span></label>
+      <div id="sourceUrlContainer" class="input-group text-field" style="display: none; margin-top: 22px;">
         <div style="display: flex; align-items: center;">
           <div style="flex: 1; position: relative; display: flex; align-items: center;">
-            <textarea id="currentSourceUrlInput" rows="1" wrap="off" readonly
-              style="width: 100%; padding: 6px 30px 6px 6px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; background: #f9f9f9; resize: vertical; white-space: nowrap; overflow-x: auto;">Loading...</textarea>
+            <textarea id="currentSourceUrlInput" class="input" rows="1" wrap="off" readonly
+              style="width: 100%; padding-right: 30px; resize: vertical; white-space: nowrap; overflow-x: auto; height: auto; min-height: 30px; line-height: 1.5; padding-top: 12px;">Loading...</textarea>
+            <label for="currentSourceUrlInput" class="user-label"
+              style="font-size: 0.9rem; font-weight: bold; top: -10px;">Host URL<span
+                style="color: red; margin-left: 2px;">*</span></label>
             <span id="addSourceUrlBtn" title="Add multiple URLs"
-              style="position: absolute; right: 8px; top: 1px; cursor: pointer; font-weight: bold; font-size: 22px; color: #13356e; user-select: none; z-index: 10;">+</span>
+              style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%); cursor: pointer; font-weight: bold; font-size: 22px; color: #0d244b; user-select: none; z-index: 10;">+</span>
           </div>
           <!-- <input type="text" id="currentSourceUrlInputSingle" style="flex: 1; padding: 6px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; background: #f9f9f9; display: none;" readonly> -->
           <button id="editSourceUrlBtn" class="btn btn-sm btn-secondary"
-            style="margin-left: 8px; padding: 6px 10px; font-size: 13px; display:none; background: #13356e; color: #fff; transition: all 0.2s ease;">Edit</button>
+            style="margin-left: 8px; padding: 6px 10px; font-size: 13px; display:none; background: #0d244b; color: #fff; transition: all 0.2s ease; border-radius: 6px;">Edit</button>
         </div>
         <div id="extraSourceUrlContainer" style="display: none; margin-top: 6px; align-items: flex-start; gap: 8px;">
-          <textarea id="extraSourceUrlsInput" rows="5" wrap="off"
+          <textarea id="extraSourceUrlsInput" class="input" rows="5" wrap="off"
             placeholder="Paste multiple source URLs here (one per line)..."
-            style="flex: 1; padding: 6px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; resize: vertical; white-space: nowrap; overflow-x: auto; font-family: inherit;"></textarea>
+            style="flex: 1; resize: vertical; white-space: nowrap; overflow-x: auto; font-family: inherit; height: auto;"></textarea>
           <div id="urlCounter"
-            style="font-size: 18px; font-weight: bold; color: #13356e; padding-top: 8px; white-space: nowrap; min-width: 30px; text-align: center;">
+            style="font-size: 18px; font-weight: bold; color: #0d244b; padding-top: 8px; white-space: nowrap; min-width: 20px; text-align: center;">
             0</div>
         </div>
       </div>
 
       <!-- M3U8 URL -->
-      <div id="m3u8UrlContainer" style="display: none; margin-top: 10px; margin-bottom: 8px;">
-        <label for="currentM3u8UrlInput" style="font-weight:bold; display:block; margin-bottom:4px;">CDN / M3u8
-          URL</label>
-        <div style="display: flex; align-items: center;">
-          <textarea id="currentM3u8UrlInput" rows="1" wrap="off" readonly
-            style="flex: 1; padding: 6px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; background: #f9f9f9; resize: vertical; white-space: nowrap; overflow-x: auto;">Loading...</textarea>
+      <div id="m3u8UrlContainer" class="input-group text-field"
+        style="display: none; margin-top: 22px; margin-bottom: 8px;">
+        <div style="display: flex; align-items: center; position: relative;">
+          <textarea id="currentM3u8UrlInput" class="input" rows="1" wrap="off" readonly
+            style="flex: 1; resize: vertical; white-space: nowrap; overflow-x: auto; height: auto; min-height: 30px; line-height: 1.5; padding-top: 12px;">Loading...</textarea>
+          <label for="currentM3u8UrlInput" class="user-label"
+            style="font-size: 0.9rem; font-weight: bold; top: -10px;">CDN / M3u8
+            URL</label>
           <button id="editM3u8UrlBtn" class="btn btn-sm btn-secondary"
-            style="margin-left: 8px;  padding: 6px 10px; font-size: 13px; display:none; background: #13356e; color: #fff; transition: all 0.2s ease;">Edit</button>
+            style="margin-left: 8px;  padding: 6px 10px; font-size: 13px; display:none; background: #0d244b; color: #fff; transition: all 0.2s ease; border-radius: 6px;">Edit</button>
         </div>
       </div>
     </div>
@@ -127,11 +129,11 @@
       <!-- Buttons Top Right -->
       <div style="display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 10px; margin-top: 2px;">
         <button id="markDefaultBtn"
-          style="display:none; background:#17672a; color:white; padding:1px 8px; border:none; border-radius:4px; cursor:pointer; font-size:0.85rem; opacity:1; font-weight: 600;">
+          style="display:none; background:#2b7c38; color:white; padding:1px 8px; border:none; border-radius:4px; cursor:pointer; font-size:0.85rem; opacity:1; font-weight: 600;">
           ✅ Mark Default
         </button>
         <button id="deleteDefaultBtn"
-          style="display:none; background:#ac0011; color:white; padding:1px 8px; border:none; border-radius:4px; cursor:pointer; font-size:0.85rem; opacity:1; font-weight: 600">
+          style="display:none; background:#80020d; color:white; padding:1px 8px; border:none; border-radius:4px; cursor:pointer; font-size:0.85rem; opacity:1; font-weight: 600">
           ❌ Delete Default
         </button>
       </div>
@@ -253,7 +255,7 @@
 
         <!-- TV Channel -->
         <div class="input-group">
-          <div class="dropdown-container" data-dropdown="tvChannels">
+          <div class="dropdown-container" data-dropdown="tvChannel">
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
             <label class="user-label">TV Channel Name<span style="color: red; margin-left: 2px;">*</span></label>
             <div class="dropdown-caret"></div>
@@ -298,7 +300,6 @@
           </div>
         </div>
 
-
         <div class="input-group">
           <div class="dropdown-container" data-dropdown="websiteLanguage">
             <input type="text" class="input dropdown-input" autocomplete="off" readonly>
@@ -339,43 +340,40 @@
       <div class="input-group text-field" style="margin-top: 12px; position: relative;">
         <textarea id="keywordInput" class="input text-input" rows="1"></textarea>
         <label class="user-label">Keyword <span style="color: red; margin-right: 4px;">*</span><span
-            class="word-limit">(0
-            / 50 words)</span></label>
+            class="word-limit">(0 / 50 words)</span></label>
         <button id="keywordDefaultBtn"
-          style="position: absolute; top: 6px; right: 7px; background: #17672a; color: white; padding: 2px 6px; border: none; border-radius: 3px; cursor: pointer; font-size: 0.7rem; font-weight: 600; display: none;">
+          style="position: absolute; top: 1px; right: 1px; background: #2b7c38; color: white; padding: 3px 8px; border: none; border-radius: 0 10px 0 6px; cursor: pointer; font-size: 0.7rem; font-weight: 600; display: none; z-index: 10;">
           ✅ Mark Default
         </button>
       </div>
 
-      <div style="display: flex; gap: 12px;">
+      <div style="display: flex; flex-wrap: wrap; gap: 12px;">
         <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
-          <textarea id="seasonInput" class="input text-input" rows="2"></textarea>
+          <textarea id="seasonInput" class="input text-input" rows="1"></textarea>
           <label class="user-label">Season <span class="word-limit">(0 / 50 words)</span></label>
         </div>
 
         <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
-          <textarea id="episodeInput" class="input text-input" rows="2"></textarea>
+          <textarea id="episodeInput" class="input text-input" rows="1"></textarea>
           <label class="user-label">Episode <span class="word-limit">(0 / 50 words)</span></label>
         </div>
       </div>
 
-
       <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
-        <textarea id="noteInput" class="input text-input" rows="2"></textarea>
+        <textarea id="noteInput" class="input text-input" rows="1"></textarea>
         <label class="user-label">Note <span class="word-limit">(0 / 50 words)</span></label>
       </div>
 
-
-      <div class="input-group text-field" style="margin-top: 12px; position: relative;">
+      <div class="input-group text-field" style="margin-top: 18px; position: relative;">
         <input id="ddlInput1" class="input text-input" />
         <label for="ddlInput1" class="user-label">DDL Index 1</label>
         <button id="ddlDomainBtn"
-          style="position: absolute; top: 6px; right: 7px; background: #1a73e8; color: white; padding: 2px 6px; border: none; border-radius: 3px; cursor: pointer; font-size: 0.7rem; font-weight: 600; display: none;">
+          style="position: absolute; top: 1px; right: 1px; background: #0a4b9c; color: white; padding: 3px 8px; border: none; border-radius: 0 10px 0 6px; cursor: pointer; font-size: 0.7rem; font-weight: 600; display: none; z-index: 10;">
           🌐 Extract Domain
         </button>
       </div>
 
-      <div style="display: flex; gap: 12px;">
+      <div style="display: flex; flex-wrap: wrap; gap: 12px;">
         <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
           <input id="ddlInput2" class="input text-input" type="url" />
           <label class="user-label">DDL Index 2</label>
@@ -392,7 +390,7 @@
 
         <!-- Toggle Row -->
         <div class="toggle-row">
-          <button id="validateAndSaveBtn">Validate & Save Data</button>
+          <button id="validateAndSaveBtn">Validate Data</button>
           <div style="display: flex; align-items: center; gap: 6px;">
             <label id="toggle-label">Upload all</label>
             <label class="switch">

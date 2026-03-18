@@ -71,8 +71,8 @@ export function getFormData(platform = 'vod', dependencies = {}) {
         audioLanguageId: getSelectedValue('audioLanguage'),       // Audio language(s)
         clientShare: getSelectedValue('clientShare'),         // Rights share (Yes/No)
         keyword: document.getElementById('keywordInput')?.value || '',
-        season: document.getElementById('seasonInput')?.value || '',
-        episode: document.getElementById('episodeInput')?.value || '',
+        season: document.getElementById('seasonInput')?.value?.trim() || null,
+        episode: document.getElementById('episodeInput')?.value?.trim() || null,
     };
 
     // The current infringing / source URL displayed in the URL input
@@ -88,7 +88,7 @@ export function getFormData(platform = 'vod', dependencies = {}) {
         // Each social platform has slightly different optional fields.
         // This map drives which extra dropdown values to include.
         const socialFieldMap = {
-            [PLATFORMS.YOUTUBE]: ['qualityOfPrint', 'tvChannels'],
+            [PLATFORMS.YOUTUBE]: ['qualityOfPrint', 'tvChannel'],
             [PLATFORMS.INSTAGRAM]: ['qualityOfPrint', 'subtitleLanguage'],
             [PLATFORMS.FACEBOOK]: ['qualityOfPrint', 'subtitleLanguage'],
         };
@@ -136,7 +136,7 @@ export function getFormData(platform = 'vod', dependencies = {}) {
 
         return {
             ...formData,
-            tvChannelId: getSelectedValue('tvChannels'),
+            tvChannelId: getSelectedValue('tvChannel'),
             websiteLanguageId: getSelectedValue('websiteLanguage'),
             qualityOfPrintId: getSelectedValue('qualityOfPrint'),
             searchEngineId: getSelectedValue('searchEngine'),

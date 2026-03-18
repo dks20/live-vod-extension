@@ -8,6 +8,8 @@
  * - URL editing history
  */
 
+import { SOCIAL_PLATFORMS, DB_CONFIG } from '../config.js';
+
 /**
  * Get cached login data and dropdown data from Chrome storage
  * 
@@ -285,10 +287,6 @@ export async function checkIsNagraClient(clientId) {
 
 // ===================================IndexedDb Config================================
 
-const DB_NAME = "AllUrlsAutomationDB";
-const DB_VERSION = 5; // bump version when changing structure
-const PLATFORMS = ["youtube", "instagram", "twitter", "facebook"];
-
 // Store name helper
 export function getStoreName(platform) {
   return `${platform}_jobs`;
@@ -303,13 +301,13 @@ export function openDB() {
 
   console.log("🟢 Opening IndexedDB...");
   dbPromise = new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    const request = indexedDB.open(DB_CONFIG.NAME, DB_CONFIG.VERSION);
 
     request.onupgradeneeded = (event) => {
       const db = event.target.result;
       console.log("🆕 onupgradeneeded: creating stores...");
 
-      for (const platform of PLATFORMS) {
+      for (const platform of SOCIAL_PLATFORMS) {
         const storeName = getStoreName(platform);
         if (!db.objectStoreNames.contains(storeName)) {
           console.log("🧱 Creating store:", storeName);
@@ -322,7 +320,7 @@ export function openDB() {
     };
 
     request.onsuccess = (event) => {
-      console.log("✅ IndexedDB opened successfully:", DB_NAME);
+      console.log("✅ IndexedDB opened successfully:", DB_CONFIG.NAME);
       resolve(event.target.result);
     };
 

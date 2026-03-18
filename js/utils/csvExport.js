@@ -128,15 +128,23 @@ export function exportFailedJobsToCSV(failedJobs, callbacks = {}) {
     }
 
     // Define CSV headers
-    const headers = ["URL", "Error", "Client", "Asset"];
+    const headers = ["URL", "Reason", "Date/Time", "Client", "Asset"];
 
     // Convert to CSV rows
-    const rows = failedJobs.map(job => [
-        `"${job.url || ""}"`,
-        `"${job.error || ""}"`,
-        `"${job.client || ""}"`,
-        `"${job.asset || ""}"`
-    ].join(","));
+    const rows = failedJobs.map(job => {
+        // Format stored timestamp (lastUpdated is a Date.now() ms value)
+        const dateTime = job.lastUpdated
+            ? new Date(job.lastUpdated).toLocaleString()
+            : new Date().toLocaleString();
+
+        return [
+            `"${job.url || ""}"`,
+            `"${job.error || ""}"`,
+            `"${dateTime}"`,
+            `"${job.client || ""}"`,
+            `"${job.asset || ""}"`,
+        ].join(",");
+    });
 
     // Combine header + rows
     const csvContent = [headers.join(","), ...rows].join("\n");

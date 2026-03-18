@@ -128,8 +128,10 @@ async function addCaptureButtons() {
         } else if (response?.status === "limit") {
           alert("You’ve reached the limit of saved URLs for this platform.");
         } else if (response?.status === "ok") {
+          // Stay green permanently - URL is saved
           btn.textContent = "Saved!";
           btn.style.background = "#28a745";
+          return; // don't reset
         } else {
           // throw new Error("Unknown response");
           console.error("❌ Error saving job:");
@@ -137,7 +139,7 @@ async function addCaptureButtons() {
           btn.style.background = "#dc3545";
         }
 
-        // Reset button after  seconds
+        // Reset button after 1 second (only for non-ok responses)
         setTimeout(() => {
           btn.textContent = originalText;
           btn.style.background = originalBackground;

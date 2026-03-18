@@ -247,8 +247,8 @@ export async function submitDiscoveryData(formData, screenshotBase64, currentPla
   }
 }
 
-export const saveURLsToServer = async (formData, platform) => {
-  console.log("formData in api.js", formData, formData.urls);
+export const validateURLs = async (formData, platform) => {
+  console.log("formData in validateURLs", formData, formData.urls);
 
   // Build FormData for submission
   const submitData = new FormData();
@@ -299,7 +299,6 @@ export const saveURLsToServer = async (formData, platform) => {
 
       const sourceURL = rawUrl;
       console.log("sourceURL", sourceURL);
-      const id = item.id || null;
 
       if (!sourceURL) {
         console.warn("⚠️ Missing source URL in success item:", item);
@@ -307,9 +306,7 @@ export const saveURLsToServer = async (formData, platform) => {
       }
 
       await updateJob(sourceURL, platform, {
-        // status: "pending",
         checked: true,
-        urlId: id,
         error: null,
       });
     }

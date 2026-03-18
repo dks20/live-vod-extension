@@ -8,10 +8,20 @@
 }
 
 body {
-  background-color: #f8f9fa;
-  padding: 5px;
+  padding: 8px;
+  background-color: #f7f8f9;
+  /* Base: Navy 3% for a clean light background */
+  background-image:
+    radial-gradient(at 0% 0%, rgba(159, 194, 204, 0.6) 0px, transparent 60%),
+    /* Sea Blue */
+    radial-gradient(at 100% 0%, rgba(255, 200, 43, 0.4) 0px, transparent 60%),
+    /* Yellow */
+    radial-gradient(at 100% 100%, rgba(252, 147, 76, 0.35) 0px, transparent 60%),
+    /* Orange */
+    radial-gradient(at 0% 100%, rgba(17, 74, 84, 0.3) 0px, transparent 60%);
+  /* Teal */
+  background-attachment: fixed;
 }
-
 
 #recordBtn {
   display: flex;
@@ -81,8 +91,7 @@ body {
 /* Dropdown Grid */
 .dropdown-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  /* 2 dropdowns per row */
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 16px 20px;
   margin-top: 10px;
 }
@@ -90,17 +99,15 @@ body {
 /* Input Group Styling */
 .input-group {
   position: relative;
-  background: #f8f9fa;
-  border-radius: 8px;
-  padding: 6px;
-  border: 1px solid #e0e0e0;
-  transition: all 0.3s ease;
+  background: transparent;
+  padding: 0;
+  margin-bottom: 8px;
+  border: none;
 }
 
 .input-group.has-value {
-  background: #f0f8f0;
-  border-color: #28a745;
-
+  background: transparent;
+  border-color: transparent;
 }
 
 .dropdown-container {
@@ -109,64 +116,77 @@ body {
 }
 
 .input {
-  border: solid 1px #ccc;
-  border-radius: 6px;
-  background: #fff;
+  border: 1px solid #c6cdd7;
+  /* Navy 25% */
+  border-radius: 12px;
+  background: #ffffff;
+  /* Soft grey inside */
+  /* box-shadow: inset 0px 4px 8px rgba(13, 36, 75, 0.08), inset 0px 1px 3px rgba(13, 36, 75, 0.12); Navy inner bounds */
   padding: 8px 35px 8px 12px;
-  font-weight: 700;
+  font-weight: 600;
   font-size: 0.9rem;
-  color: #333;
-  transition: all 150ms ease;
+  color: #0d244b;
+  /* Navy */
+  transition: all 0.2s ease;
   width: 100%;
   cursor: pointer;
-  height: 36px;
+  height: 40px;
+}
+
+.input:hover {
+  border-color: #7c899c;
+  /* Navy 50% */
 }
 
 .input:focus {
   outline: none;
-  border-color: #1a73e8;
+  border-color: #0a4b9c;
+  /* Brand Blue */
+  box-shadow: 0 0 0 3px rgba(10, 75, 156, 0.15);
 }
 
 .input.has-value {
-  border-color: #28a745;
-  border: 0.1px #28a745;
-
+  border-color: #2b7c38;
+  /* Brand Green */
 }
 
 .input.empty {
-  border-color: #dc3545;
+  border-color: #80020d;
+  /* Brand Red */
 }
 
 .user-label {
   position: absolute;
-  left: 20px;
-  color: #1a73e8;
+  left: 14px;
+  color: #0a4b9c;
+  /* Brand Blue */
   pointer-events: none;
   top: -8px;
-  /* transform: translateY(8px); */
-  /* transition: 150ms ease; */
-
-  background: #fff;
-  padding: 0 4px;
-  font-weight: 650;
-  font-size: 0.85rem;
+  background: #f7f8f9;
+  /* Match outer container base to look natural */
+  padding: 0 6px;
+  font-weight: 600;
+  font-size: 0.8rem;
+  border-radius: 6px;
+  /* Slightly circular edges for the label */
+  transition: color 0.2s ease;
 }
 
-/* .input:focus~label,
-.input.has-value~label,
-.input.label-up~label {
-  transform: translateY(-10px) scale(0.85);
-  color: #1a73e8;
-} */
+.input:focus~label,
+.input:valid~label,
+.input.has-value~label {
+  color: #0a4b9c;
+  /* Brand Blue */
+}
 
 .input.has-value~label {
-  font-size: 0.77rem;
-  color: #28a745;
-
+  color: #2b7c38;
+  /* Brand Green */
 }
 
 .input.empty~label {
-  color: #dc3545;
+  color: #80020d;
+  /* Brand Red */
 }
 
 
@@ -204,9 +224,10 @@ body {
   width: 100%;
   max-height: 300px;
   overflow-y: auto;
-  border: 2px solid #e9ecef;
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+  border: 1px solid #c6cdd7;
+  /* Navy 25% */
+  border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(13, 36, 75, 0.1);
   z-index: 1000;
   margin-top: 4px;
   top: 100%;
@@ -218,8 +239,8 @@ body {
 
 /* Dropdown Search */
 .search-container {
-  padding: 12px;
-  border-bottom: 1px solid #e9ecef;
+  padding: 10px;
+  border-bottom: 1px solid #c6cdd7;
   position: sticky;
   top: 0;
   background-color: white;
@@ -228,9 +249,17 @@ body {
 .search-box {
   width: 100%;
   padding: 10px 14px;
-  border: 2px solid #e9ecef;
-  border-radius: 6px;
+  border: 1px solid #c6cdd7;
+  border-radius: 10px;
   font-size: 0.9rem;
+  transition: all 0.2s;
+}
+
+.search-box:focus {
+  outline: none;
+  border-color: #0a4b9c;
+  /* Brand Blue */
+  box-shadow: 0 0 0 3px rgba(10, 75, 156, 0.15);
 }
 
 .dropdown-item {
@@ -245,7 +274,8 @@ body {
 }
 
 #recordStreamBtn {
-  background: #17672a;
+  background: #2b7c38;
+  /* Brand Green */
   color: white;
   padding: 6px 10px;
   border: none;
@@ -257,7 +287,8 @@ body {
 }
 
 #recordStreamBtn:hover {
-  background: #125a22;
+  background: #114a54;
+  /* Brand Teal */
 }
 
 #recordStreamBtn:disabled {
@@ -341,17 +372,23 @@ body {
 }
 
 .btn-primary {
-  background: #13356e;
+  background: #0d244b;
+  /* Brand Navy */
   color: #fff;
+  border-radius: 8px;
 }
 
 .btn-primary:hover {
-  background: #0d244b;
+  background: #0a4b9c;
+  /* Brand Blue */
+  transform: translateY(-1px);
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
 }
 
 /* Page Fields */
 .page-fields {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   margin-top: 12px;
 }
@@ -437,13 +474,15 @@ input.field-input {
   font-size: 12px;
   border: none;
   border-radius: 6px;
-  background-color: #004085;
+  background-color: #0a4b9c;
+  /* Brand Blue */
   color: white;
   cursor: pointer;
 }
 
 .edit-btn:hover {
-  background-color: #0056b3;
+  background-color: #0d244b;
+  /* Brand Navy */
 }
 
 
@@ -479,27 +518,29 @@ input.field-input {
   /* shakes for 0.5s, repeat if needed */
 }
 
-/*
- Text Field Styling */
+/* Text Field Styling */
 .text-field {
-  background: #f8f9fa;
-  border: 1px solid #e0e0e0;
+  background: transparent;
+  border: none;
+  position: relative;
+  margin-bottom: 8px;
 }
 
 .text-field .input {
-  border-color: #ccc;
   resize: vertical;
-
+  padding: 10px 14px;
+  height: auto;
 }
 
 .text-field .input:focus {
-  border-color: #1a73e8;
+  border-color: #0a4b9c;
+  /* Brand Blue */
 }
 
 .text-field .input:focus~label,
 .text-field .input:valid~label {
-  /* transform: translateY(-10px) scale(0.85); */
-  color: #1a73e8;
+  color: #0a4b9c;
+  /* Brand Blue */
 }
 
 
@@ -556,7 +597,8 @@ fault Buttons Styling */
 #ddlDomainBtn:hover {
   opacity: 0.9;
   transform: translateY(-1px);
-  background-color: #1557b0 !important;
+  background-color: #0d244b !important;
+  /* Brand Navy */
 }
 
 #ddlDomainBtn:active {
@@ -581,8 +623,9 @@ fault Buttons Styling */
 /* Edit mode visual feedback */
 textarea:not([readonly]),
 input:not([readonly]) {
-  border-color: #1a73e8 !important;
-  box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.2) !important;
+  border-color: #0a4b9c !important;
+  /* Brand Blue */
+  box-shadow: 0 0 0 2px rgba(10, 75, 156, 0.2) !important;
   background: #fff !important;
 }
 
@@ -726,7 +769,8 @@ input[type="text"] {
 
 /* Check Status Button (left side) */
 #validateAndSaveBtn {
-  background-color: #13356e;
+  background-color: #0d244b;
+  /* Brand Navy */
   color: white;
   border: none;
   border-radius: 4px;
@@ -738,7 +782,8 @@ input[type="text"] {
 }
 
 #validateAndSaveBtn:hover {
-  background-color: #0056b3;
+  background-color: #0a4b9c;
+  /* Brand Blue */
 }
 
 

@@ -94,7 +94,7 @@ export const toggleGroupDisplay = (selector, visible, required = null) => {
     const asterisk = group.querySelector("label span");
 
     if (required !== null && input) {
-        if (selector.includes('tvChannels')) {
+        if (selector.includes('tvChannel')) {
             console.log(`📺 toggling TV Channels: required=${required}, visible=${visible}`);
         }
         required ? input.setAttribute("required", "true") : input.removeAttribute("required");
@@ -213,7 +213,7 @@ export function displayUi(platform, currentUrl = "") {
         toggleGroupDisplay('[data-dropdown="websiteLanguage"]', false);
         toggleGroupDisplay('[data-dropdown="searchEngine"]', false);
         // TV Channels is non-mandatory by default for social platforms
-        toggleGroupDisplay('[data-dropdown="tvChannels"]', true, false);
+        toggleGroupDisplay('[data-dropdown="tvChannel"]', true, false);
         // Quality of print is shown but non-mandatory for most social platforms
         toggleGroupDisplay('[data-dropdown="qualityOfPrint"]', true, false);
 
@@ -225,7 +225,7 @@ export function displayUi(platform, currentUrl = "") {
         } else if (platform === PLATFORMS.INSTAGRAM) {
             // Instagram uses subtitle language but hides TV Channels
             toggleGroupDisplay('[data-dropdown="subtitleLanguage"]', true);
-            toggleGroupDisplay('[data-dropdown="tvChannels"]', false);
+            toggleGroupDisplay('[data-dropdown="tvChannel"]', false);
         } else if (platform === PLATFORMS.YOUTUBE) {
             // YouTube: quality of print is non-mandatory, no subtitle language
             toggleGroupDisplay('[data-dropdown="qualityOfPrint"]', true, false);
@@ -279,7 +279,7 @@ export function displayUi(platform, currentUrl = "") {
         toggleGroupDisplay('[data-dropdown="websiteLanguage"]', true, false);
         toggleGroupDisplay('[data-dropdown="searchEngine"]', true, true);
         toggleGroupDisplay('[data-dropdown="subtitleLanguage"]', false, false);
-        toggleGroupDisplay('[data-dropdown="tvChannels"]', true, platform === PLATFORMS.LIVE ? true : false);
+        toggleGroupDisplay('[data-dropdown="tvChannel"]', true, platform === PLATFORMS.LIVE ? true : false);
 
         if (platform === PLATFORMS.LIVE) {
             const btn = document.getElementById("recordBtn");
@@ -347,11 +347,11 @@ export function toggleMediaScanButton(total, checked) {
  * @param {number}   checked  - URLs that were successfully submitted
  * @param {number}   failed   - URLs that failed
  * @param {Object}   callbacks - Injected dependencies (kept separate to avoid circular imports):
- *   @param {Array}    callbacks.allJobs            - Full job array (used to filter failed jobs)
- *   @param {Function} callbacks.exportFailedJobsToCSV - Triggers CSV download of failed jobs
- *   @param {Function} callbacks.deleteJob           - Deletes a single job from storage
- *   @param {Function} callbacks.getCurrentPlatform  - Returns the active platform string
- *   @param {Function} callbacks.showError           - Shows an error message in the UI
+ * @param {Array}    callbacks.allJobs            - Full job array (used to filter failed jobs)
+ * @param {Function} callbacks.exportFailedJobsToCSV - Triggers CSV download of failed jobs
+ * @param {Function} callbacks.deleteJob           - Deletes a single job from storage
+ * @param {Function} callbacks.getCurrentPlatform  - Returns the active platform string
+ * @param {Function} callbacks.showError           - Shows an error message in the UI
  */
 export function updateUrlCounts(total, pending, checked, failed, callbacks = {}) {
     // Create the counter box if it doesn't already exist

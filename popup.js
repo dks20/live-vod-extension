@@ -11,8 +11,8 @@
  */
 
 // ============ ES6 MODULE IMPORTS ============
-import { checkLoginStatus, fetchDropdownData, submitDiscoveryData, saveURLsToServer } from './api.js';
-import { ELEMENT_IDS, PLATFORMS, userId } from './js/config.js';
+import { checkLoginStatus, fetchDropdownData, submitDiscoveryData, validateURLs } from './api.js';
+import { ELEMENT_IDS, PLATFORMS, userId, UI_MESSAGES, ERROR_MESSAGES } from './js/config.js';
 import {
   displayErrorMessage as showError,
   displaySuccessMessage as showSuccess,
@@ -75,20 +75,6 @@ import { getFormData } from './js/modules/form.js';
 // ============ COMPATIBILITY LAYER ============
 
 
-const UI_MESSAGES = {
-  SUBMIT_ALL: "Send all to Mediascan",
-  SUBMIT_CAPTURE: "Send to Mediascan",
-  UPLOAD_ONE: "Upload one",
-  UPLOAD_ALL: "Upload all",
-  SUBMIT_SINGLE: "Submit Single",
-  CHECKING_LOGIN: "Checking login..."
-};
-
-const ERROR_MESSAGES = {
-  NOT_LOGGED_IN: "User not logged in"
-};
-
-
 // Simple Error Handler implementation
 const errorHandler = {
   handleValidation: (validation, btn) => {
@@ -120,7 +106,7 @@ const buildToggleCallbacks = () => ({
   errorHandler,
   setButtonState,
   getAllJobs,
-  saveURLsToServer,
+  validateURLs,
   populateSimpleUrlList,
   displayUi,
   refreshScreenshot,
@@ -234,7 +220,7 @@ async function handleTabChange(tabId, url) {
         console.log(`🔄 Sports platform tab changed`);
         if (detectedPlatform !== currentPlatform) {
           setCurrentPlatform(detectedPlatform, 'handleTabChange:liveVodChange');
-          toggleGroupDisplay('[data-dropdown="tvChannels"]', true, detectedPlatform === PLATFORMS.LIVE);
+          toggleGroupDisplay('[data-dropdown="tvChannel"]', true, detectedPlatform === PLATFORMS.LIVE);
         }
 
         clearScreenshot();
@@ -242,7 +228,7 @@ async function handleTabChange(tabId, url) {
         resetSportsViewForNewTab();
       },
 
-      SOCIAL_URL_REFRESH: () => {
+      SOCIAL_URL_REFRESH: async () => {
         console.log(`✅ Same platform, just updating URL`);
         if (elements.currentInfringingUrlInput) { elements.currentInfringingUrlInput.value = url; }
 
@@ -253,6 +239,9 @@ async function handleTabChange(tabId, url) {
             uploadAll: UI_MESSAGES.UPLOAD_ALL,
             submitAll: UI_MESSAGES.SUBMIT_ALL
           });
+          // Always reload the list — automation may have deleted/updated jobs
+          const urls = await getAllJobs(detectedPlatform);
+          populateSimpleUrlList(urls, detectedPlatform);
         }
       }
     };
@@ -283,7 +272,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     handleTabChange(message.tabId, message.url);
     sendResponse({ received: true });
   }
-  return true; // Keep channel open for async response
+  if (message.type === 'JOB_SAVED') {
+    // A URL was captured from the page — refresh the list immediately
+    const platform = message.platform || getCurrentPlatform();
+    getAllJobs(platform).then(urls => populateSimpleUrlList(urls, platform));
+    sendResponse({ received: true });
+  }
+  return true;
 });
 console.log('✅ Side panel tab change listener registered');
 
@@ -599,8 +594,17 @@ async function handlePasteInUrlBox(event) {
     case "youtube":
       newUrls = [...new Set(
         matches.map(m => {
-          let base = `https://www.youtube.com/watch?v=${m[1]}`;
-          return base.endsWith("/") ? base : base + "/";   // ✅ ADD SLASH HERE
+          const fullMatch = m[0]; // the original matched URL
+          const videoId = m[1];   // the extracted video ID
+
+          // If the original URL was a Shorts URL, keep it as Shorts
+          if (fullMatch.includes('/shorts/')) {
+            return `https://www.youtube.com/shorts/${videoId}/`;
+          }
+
+          // Otherwise (watch?v= or youtu.be) normalize to /watch?v=
+          let base = `https://www.youtube.com/watch?v=${videoId}`;
+          return base.endsWith("/") ? base : base + "/";
         })
       )];
       break;
@@ -1416,7 +1420,7 @@ async function submitYoutubeForm(platform) {
         return;
       }
     }
-    chrome.runtime.sendMessage({ action: "openAndCapture", platform: platform, originalTabId: currentTabId });
+    chrome.runtime.sendMessage({ action: "openAndCapture", platform, originalTabId: currentTabId, formData });
 
   } catch (error) {
     console.error("⚠️ Network error:", error);

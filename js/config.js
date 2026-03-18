@@ -111,7 +111,7 @@ export const INVALID_SOURCE_URL_VALUES = [
 export const DROPDOWN_TYPES = {
     CLIENT: 'client',           // Client selection dropdown
     ASSET: 'asset',             // Asset selection dropdown
-    TV_CHANNELS: 'tvChannels', // TV channels dropdown
+    TV_CHANNELS: 'tvChannel', // TV channels dropdown
     SEARCH_ENGINE: 'searchEngine',
     COUNTRY: 'country',         // Country selection dropdown
     AUDIO_LANGUAGE: 'audioLanguage',       // Language selection dropdown
@@ -142,4 +142,25 @@ export const CSS_CLASSES = {
 export const SUCCESS_MESSAGES = {
     DEFAULTS_SAVED: 'Defaults saved successfully!',   // When defaults are saved
     DEFAULTS_DELETED: 'Defaults deleted successfully!' // When defaults are deleted
+};
+
+// UI messaging labels and button states
+export const UI_MESSAGES = {
+    SUBMIT_ALL: "Send all to Mediascan",
+    SUBMIT_CAPTURE: "Send to Mediascan",
+    UPLOAD_ONE: "Upload one",
+    UPLOAD_ALL: "Upload all",
+    SUBMIT_SINGLE: "Submit Single",
+    CHECKING_LOGIN: "Checking login..."
+};
+
+// Error states
+export const ERROR_MESSAGES = {
+    NOT_LOGGED_IN: "User not logged in"
+};
+
+// IndexedDB core config
+export const DB_CONFIG = {
+    NAME: "AllUrlsAutomationDB",
+    VERSION: 5
 };

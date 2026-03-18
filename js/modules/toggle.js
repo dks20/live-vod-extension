@@ -114,7 +114,7 @@ export function resetToggleToBatchMode(messages = {}) {
  *   @param {Function} callbacks.errorHandler          - { handleValidation } — shows validation errors
  *   @param {Function} callbacks.setButtonState        - Updates button text/color/loading state
  *   @param {Function} callbacks.getAllJobs            - Reads all stored jobs for a platform
- *   @param {Function} callbacks.saveURLsToServer      - Sends URLs to the server for status check
+ *   @param {Function} callbacks.validateURLs           - Validates URLs against the server
  *   @param {Function} callbacks.populateSimpleUrlList - Re-renders the URL list
  *   @param {Function} callbacks.displayUi             - Resets the layout for a platform
  *   @param {Function} callbacks.refreshScreenshot     - Captures a fresh screenshot
@@ -133,7 +133,7 @@ export async function setupToggle(activeUrl, callbacks = {}, messages = {}) {
         errorHandler,
         setButtonState,
         getAllJobs,
-        saveURLsToServer,
+        validateURLs,
         populateSimpleUrlList,
         displayUi,
         refreshScreenshot,
@@ -194,7 +194,7 @@ export async function setupToggle(activeUrl, callbacks = {}, messages = {}) {
         console.log('Payload to server:', payload);
 
         // Step 4: Send unchecked URLs to server
-        const response = await saveURLsToServer?.(payload, platform);
+        const response = await validateURLs?.(payload, platform);
         console.log('Server response:', response);
 
         if (!response?.success) {

@@ -16,21 +16,20 @@ import { fetchAssets } from '../../api.js';
 // Store dropdown container states (open/closed, selected values)
 const dropdownStates = {};
 
-let currentPlatform = 'vod';
 
 // Store selected IDs for each dropdown type
 // Used to track what user has selected and for saving defaults
 const selectedValues = {
   client: null,        // Selected client ID
   asset: null,         // Selected asset ID  
-  tvChannels: null,   // Selected TV channel ID
+  tvChannel: null,     // Selected TV channel ID
   searchEngine: null,
   country: null,       // Selected country ID
-  audioLanguage: [],      // Selected language ID (Always Array)
+  audioLanguage: [],   // Selected language ID (Always Array)
   infringement: null,  // Selected infringement type ID
   clientShare: null,   // Selected client share (yes/no)
   qualityOfPrint: null,
-  subtitleLanguage: []  // Multi-select for subtitle language
+  subtitleLanguage: [], // Multi-select for subtitle language
 };
 
 
