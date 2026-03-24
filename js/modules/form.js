@@ -23,6 +23,11 @@ import {
     isSportsPlatform,
     isToggled
 } from '../config.js';
+import { saveKeywordDefault, loadKeywordDefault, deleteKeywordDefault } from '../utils/storage.js';
+import {
+    displayErrorMessage as showError,
+    displaySuccessMessage as showSuccess
+} from '../utils/ui.js';
 
 // ---- Dropdown selection reader ----
 import { getSelectedValue } from './dropdowns.js';
@@ -157,4 +162,92 @@ export function getFormData(platform = 'vod', dependencies = {}) {
     // ------------------------------------------------------------------
     console.warn(`⚠️ getFormData: unrecognised platform "${platform}", returning base fields only`);
     return formData;
+}
+
+/**
+ * Update keyword button visibility based on current default.
+ */
+export async function updateKeywordButtonVisibility() {
+    const keywordBtn = document.getElementById('keywordDefaultBtn');
+    const keywordInput = document.getElementById('keywordInput');
+
+    if (!keywordBtn || !keywordInput) {
+        console.warn("Keyword default elements not found");
+        return;
+    }
+
+    const keywordDefault = await loadKeywordDefault();
+
+    if (keywordDefault) {
+        keywordBtn.textContent = "❌ Delete Default";
+        keywordBtn.style.background = "#ac0011";
+        keywordBtn.style.display = "inline-block";
+        console.log("📋 Keyword default exists - showing delete button");
+        return;
+    }
+
+    const hasKeyword = keywordInput.value.trim().length > 0;
+    keywordBtn.textContent = "✅ Mark Default";
+    keywordBtn.style.background = "#17672a";
+    keywordBtn.style.display = hasKeyword ? "inline-block" : "none";
+    console.log(`📋 Keyword content: ${hasKeyword ? 'present' : 'empty'} - ${hasKeyword ? 'showing' : 'hiding'} mark button`);
+}
+
+/**
+ * Initialize keyword default functionality.
+ */
+export async function setupKeywordDefault() {
+    const keywordBtn = document.getElementById('keywordDefaultBtn');
+    const keywordInput = document.getElementById('keywordInput');
+
+    if (!keywordBtn || !keywordInput) {
+        console.warn("Keyword default elements not found");
+        return;
+    }
+
+    async function saveKeywordDefaultValue() {
+        const keywordValue = keywordInput.value.trim();
+
+        if (!keywordValue) {
+            showError("Please enter a keyword before marking as default");
+            return;
+        }
+
+        await saveKeywordDefault(keywordValue);
+        showSuccess("Keyword default saved successfully!", 2000);
+        await updateKeywordButtonVisibility();
+    }
+
+    async function loadKeywordDefaultValue() {
+        const keywordDefault = await loadKeywordDefault();
+
+        if (keywordDefault) {
+            keywordInput.value = keywordDefault;
+            console.log("✅ Loaded keyword default:", keywordDefault);
+
+            const event = new Event('input');
+            keywordInput.dispatchEvent(event);
+        }
+    }
+
+    async function deleteKeywordDefaultValue() {
+        keywordInput.value = "";
+        keywordInput.focus();
+        await deleteKeywordDefault();
+        showSuccess("Keyword default deleted successfully!", 2000);
+        await updateKeywordButtonVisibility();
+    }
+
+    keywordBtn.addEventListener("click", async () => {
+        const keywordDefault = await loadKeywordDefault();
+
+        if (keywordDefault) {
+            await deleteKeywordDefaultValue();
+        } else {
+            await saveKeywordDefaultValue();
+        }
+    });
+
+    await loadKeywordDefaultValue();
+    await updateKeywordButtonVisibility();
 }

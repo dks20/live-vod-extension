@@ -14,8 +14,15 @@
 import {
     PLATFORMS,
     ELEMENT_IDS,
-    isSocialPlatform
+    isSocialPlatform,
+    getCurrentPlatform
 } from '../config.js';
+import {
+    displayErrorMessage as showError,
+    displaySuccessMessage as showSuccess
+} from '../utils/ui.js';
+import { exportFailedJobsToCSV } from '../utils/csvExport.js';
+import { deleteJob, getAllJobs } from '../utils/storage.js';
 
 /**
  * Cached DOM Elements Object
@@ -417,5 +424,241 @@ export function updateUrlCounts(total, pending, checked, failed, callbacks = {})
             });
         }
     }
+}
+
+/**
+ * Initialize DDL domain extraction functionality.
+ *
+ * This lives here because it is popup DOM wiring, not generic UI messaging.
+ */
+export function initializeDDLDomainExtraction() {
+    const ddlBtn = document.getElementById("ddlDomainBtn");
+    const ddlInput1 = document.getElementById("ddlInput1");
+    const infringingUrlInput = document.getElementById("currentInfringingUrlInput");
+
+    if (!ddlBtn || !ddlInput1 || !infringingUrlInput) {
+        console.warn("⚠️ DDL domain extraction elements not found");
+        return;
+    }
+
+    console.log("🔧 Setting up DDL domain extraction...");
+
+    function extractDomain(url) {
+        try {
+            let normalizedUrl = url.trim();
+
+            if (!normalizedUrl.startsWith('http://') && !normalizedUrl.startsWith('https://')) {
+                normalizedUrl = 'https://' + normalizedUrl;
+            }
+
+            const urlObj = new URL(normalizedUrl);
+            const domain = urlObj.protocol + '//' + urlObj.hostname;
+
+            console.log(`🌐 Extracted domain: ${domain}`);
+            return domain;
+        } catch (error) {
+            console.error("❌ Error extracting domain:", error);
+            return "";
+        }
+    }
+
+    function updateDDLButtonVisibility() {
+        const infringingUrl = infringingUrlInput.value.trim();
+        const hasValidUrl = infringingUrl &&
+            infringingUrl !== "Loading..." &&
+            infringingUrl !== "Unable to fetch" &&
+            infringingUrl !== "Error fetching URLs";
+
+        ddlBtn.style.display = hasValidUrl ? "inline-block" : "none";
+    }
+
+    function extractDomainToDDL() {
+        const infringingUrl = infringingUrlInput.value.trim();
+
+        if (!infringingUrl) {
+            showError("No infringing URL available to extract domain from");
+            return;
+        }
+
+        const domain = extractDomain(infringingUrl);
+
+        if (domain) {
+            ddlInput1.value = domain;
+            console.log(`✅ Domain extracted: ${domain}`);
+            showSuccess("Domain extracted successfully!");
+        } else {
+            showError("Could not extract domain from the infringing URL");
+        }
+    }
+
+    ddlBtn.addEventListener("click", extractDomainToDDL);
+    infringingUrlInput.addEventListener("input", updateDDLButtonVisibility);
+
+    const observer = new MutationObserver(() => {
+        updateDDLButtonVisibility();
+    });
+    observer.observe(infringingUrlInput, {
+        attributes: true,
+        attributeFilter: ['value']
+    });
+
+    updateDDLButtonVisibility();
+}
+
+
+// ============ URL LIST RENDERER ============
+
+/**
+ * Renders only pending URLs into the url-box, but counts all statuses.
+ */
+export async function populateSimpleUrlList(urls = [], platform = "youtube") {
+    const box = elements.youtubeUrlList;
+    box.innerHTML = "";
+    document.getElementById('part1').style.display = "none";
+
+    // ---- Build callbacks early so early returns can use them ----
+    const urlCountCallbacks = {
+        allJobs: urls,
+        exportFailedJobsToCSV,
+        deleteJob,
+        getCurrentPlatform,
+        showError,
+        showSuccess
+    };
+
+    // ---- Handle empty case ----
+    if (!urls.length) {
+        box.innerHTML = `<p style="padding:8px;text-align:center;color:#777;">No URLs saved yet.</p>`;
+        updateUrlCounts(0, 0, 0, 0, urlCountCallbacks);
+        return;
+    }
+
+    // ---- Counters ----
+    let total = urls.length;
+    let pendingCount = 0;
+    let checkedCount = 0;
+    let failedCount = 0;
+
+    // ---- Filter only pending ----
+    const pendingUrls = urls.filter(item => item.status === "pending");
+
+    // ---- Count all types ----
+    urls.forEach(item => {
+        if (item.status === "pending") pendingCount++;
+        if (item.checked) checkedCount++;
+        if (item.status === "failed") failedCount++;
+    });
+
+    // ---- If no pending URLs ----
+    if (!pendingUrls.length) {
+        box.innerHTML = `<p style="padding:8px;text-align:center;color:#777;">No pending URLs.</p>`;
+        updateUrlCounts(total, pendingCount, checkedCount, failedCount, urlCountCallbacks);
+        return;
+    }
+
+    const spacer = document.createElement("div");
+    spacer.innerHTML = "<br>";
+    spacer.style.minHeight = "10px";
+    spacer.contentEditable = true;
+    box.appendChild(spacer);
+
+    // ---- Render pending URLs only ----
+    pendingUrls.forEach(item => {
+        const { url, status, checked } = item;
+
+        const div = document.createElement("div");
+        div.style.cssText = `
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      padding:6px 8px;
+      border-bottom:1px solid #eee;
+      font-size:12px;
+    `;
+
+        // --- Clickable URL ---
+        const link = document.createElement("a");
+        link.href = url;
+        link.target = "_blank";
+        link.title = url;
+        link.rel = "noopener noreferrer";
+        link.textContent = url.length > 60 ? url.slice(0, 60) + "..." : url;
+        link.style.cssText = `
+      color:#007bff;
+      text-decoration:none;
+      flex:1;
+      word-break: break-all;
+      cursor:pointer;
+    `;
+        link.addEventListener("click", (e) => {
+            e.preventDefault();
+            chrome.tabs.create({ url });
+        });
+
+        // --- Status area ---
+        const statusContainer = document.createElement("div");
+        statusContainer.style.display = "flex";
+        statusContainer.style.alignItems = "center";
+        statusContainer.style.gap = "4px";
+
+        // "NEW" tag for pending or unchecked URLs
+        if (status === "pending" && !checked) {
+            const newTag = document.createElement("span");
+            newTag.textContent = "New";
+            newTag.style.cssText = `
+        background: #007bff;
+        color:white;
+        padding:1px 4px;
+        margin-right:5px;
+        border-radius:3px;
+        font-size:10px;
+        font-weight:700;
+        border: 1px solid #000;
+      `;
+            statusContainer.appendChild(newTag);
+        }
+
+        // --- Delete button ---
+        const del = document.createElement("button");
+        del.textContent = "X";
+        del.style.cssText = `
+      width: 17px;
+      height: 17px;
+      background-color:#000;
+      border: none;
+      color: #fff;
+      font-size: 9px;
+      font-weight:650;
+      padding: 0px 4px;
+      border-radius: 50px;
+      cursor: default;
+    `;
+        del.onmouseover = () => (del.style.transform = "scale(1.2)");
+        del.onmouseout = () => (del.style.transform = "scale(1)");
+
+        del.onclick = async () => {
+            if (!confirm("Delete this URL?")) return;
+            try {
+                await deleteJob(url, platform);
+                const updated = await getAllJobs(platform);
+                populateSimpleUrlList(updated, platform);
+            } catch (err) {
+                console.error("❌ Error deleting job:", err);
+                alert("Failed to delete job. Check console for details.");
+            }
+        };
+
+        div.append(link, statusContainer, del);
+        box.appendChild(div);
+    });
+
+    box.addEventListener("contextmenu", (e) => {
+        if (e.target === box || e.target === spacer) {
+            box.focus();
+        }
+    });
+
+    updateUrlCounts(total, pendingCount, checkedCount, failedCount, urlCountCallbacks);
+    toggleMediaScanButton(total, checkedCount);
 }
 

@@ -414,6 +414,14 @@
         <img id="screenshotPreview" style="margin-top: 5px; max-width:100%; display:none;" />
       </div>
 
+      <div id="videoPreviewContainer" style="display:none; margin-top:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <h3 style="margin:0;">Recorded Video</h3>
+          <button id="closePreviewBtn" type="button" class="btn btn-sm btn-secondary" style="padding:4px 8px;">Close</button>
+        </div>
+        <video id="previewVideo" controls style="width:100%; max-height:280px; background:#000; border-radius:6px;"></video>
+      </div>
+
       <!-- Save Button -->
       <div style="margin-top: 15px; border-top: 1px solid #e9ecef; padding-top: 12px;">
         <button class="btn btn-primary" id="sendToMediaScan" style="width: 100%;">Send To Mediascan</button>

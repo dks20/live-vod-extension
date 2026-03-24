@@ -1,7 +1,7 @@
 /**
  * MSE Hook - MAIN world injection
  * Uses MediaRecorder+captureStream on the <video> element for
- * reliable combined audio+video recording. Auto-starts on play.
+ * reliable combined audio+video recording.
  */
 (function () {
     if (window.__MSE_HOOK__) return;
@@ -12,9 +12,10 @@
     let startTime = null;
     let totalSize = 0;
     let mimeType = 'video/webm';
+    let lastRecordingBlob = null;
+    let lastRecordingMeta = null;
 
-    // Pick best supported mime type
-    // Try MP4 first (Chrome 130+ supports it natively), then fall back to WebM
+    // Prefer MP4 first, then gracefully fall back to WebM.
     const MIME_CANDIDATES = [
         'video/mp4;codecs=avc1,mp4a.40.2', // H.264 + AAC — ideal
         'video/mp4;codecs=avc1',
@@ -22,7 +23,7 @@
         'video/webm;codecs=h264,opus',
         'video/webm;codecs=vp9,opus',
         'video/webm;codecs=vp8,opus',
-        'video/webm',
+        'video/webm'
     ];
     for (const m of MIME_CANDIDATES) {
         if (MediaRecorder.isTypeSupported(m)) { mimeType = m; break; }
@@ -42,7 +43,6 @@
 
         const video = findVideo();
         if (!video) return { error: 'No video element found in this frame' };
-
         try {
             const stream = video.captureStream ? video.captureStream() :
                 video.mozCaptureStream ? video.mozCaptureStream() : null;
@@ -51,8 +51,14 @@
             chunks = [];
             totalSize = 0;
             startTime = Date.now();
+            lastRecordingBlob = null;
+            lastRecordingMeta = null;
 
-            mediaRecorder = new MediaRecorder(stream, { mimeType });
+            mediaRecorder = new MediaRecorder(stream, {
+                mimeType,
+                videoBitsPerSecond: 1_500_000,  // 1.5 Mbps — consistent across all systems
+                audioBitsPerSecond: 128_000      // 128 kbps audio
+            });
             mediaRecorder.ondataavailable = (e) => {
                 if (e.data && e.data.size > 0) {
                     chunks.push(e.data);
@@ -83,28 +89,94 @@
         });
     }
 
-    // Called by bg.js via executeScript to get recording data
-    window.__MSE_TRIGGER_DOWNLOAD__ = async function () {
+    // Called by popup.js via executeScript to finalize recording.
+    // Returns metadata only; recording bytes stay in page memory for streamed upload.
+    window.__MSE_EXTRACT_RECORDING__ = async function () {
+        console.log('[MSE][HOOK] stop requested');
+        const extractStart = performance.now();
+        const timingsMs = {
+            stopRecorderMs: 0,
+            buildBlobMs: 0,
+            blobToBase64Ms: 0,
+            totalExtractMs: 0
+        };
         const dur = startTime ? (Date.now() - startTime) / 1000 : 0;
-        const result = await stopRecording();
-        if (chunks.length === 0) return { error: 'No recording data' };
+        const stopStart = performance.now();
+        await stopRecording();
+        timingsMs.stopRecorderMs = Math.round(performance.now() - stopStart);
+        if (chunks.length === 0) {
+            console.warn('[MSE][HOOK] no chunks available while stopping');
+            timingsMs.totalExtractMs = Math.round(performance.now() - extractStart);
+            return { error: 'No recording data', timingsMs };
+        }
 
+        const blobStart = performance.now();
         const blob = new Blob(chunks, { type: mimeType });
+        timingsMs.buildBlobMs = Math.round(performance.now() - blobStart);
         const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
         const filename = 'recording_' + Date.now() + '.' + ext;
 
-        // Convert blob to base64 to send back to background safely
-        return new Promise((resolve, reject) => {
+        // Keep the finalized blob in page memory. Large recordings are uploaded
+        // in slices from background to avoid Chrome runtime message size limits.
+        lastRecordingBlob = blob;
+
+        // Send preview URL to the extension UI so it can render inline.
+        try {
+            const previewUrl = URL.createObjectURL(blob);
+            console.log('[MSE][HOOK] Sending preview to popup');
+            window.postMessage({ type: '__MSE_PREVIEW_READY__', previewUrl, filename }, '*');
+        } catch (err) {
+            console.error('[MSE][HOOK] Failed to prepare preview:', err);
+        }
+
+        lastRecordingMeta = {
+            success: true,
+            filename,
+            size: blob.size,
+            mimeType,
+            duration: Math.round(dur),
+            chunkCount: chunks.length
+        };
+        timingsMs.totalExtractMs = Math.round(performance.now() - extractStart);
+        console.log(
+            `[MSE][HOOK] finalized duration=${Math.round(dur)}s size=${blob.size}B chunks=${chunks.length} total=${timingsMs.totalExtractMs}ms`
+        );
+
+        return {
+            ...lastRecordingMeta,
+            recordingReady: true,
+            timingsMs
+        };
+    };
+
+    // Returns metadata for the last finalized recording kept in page memory.
+    window.__MSE_GET_RECORDING_META__ = function () {
+        if (!lastRecordingBlob || !lastRecordingMeta) return null;
+        return {
+            ...lastRecordingMeta,
+            size: lastRecordingBlob.size,
+            mimeType: lastRecordingBlob.type || lastRecordingMeta.mimeType,
+            recordingReady: true
+        };
+    };
+
+    // Reads a recording slice and returns it as a data URL for transfer.
+    window.__MSE_READ_RECORDING_SLICE_BASE64__ = async function (start, end) {
+        if (!lastRecordingBlob) return null;
+        const slice = lastRecordingBlob.slice(start, end);
+        return await new Promise((resolve, reject) => {
             const reader = new FileReader();
-            reader.readAsDataURL(blob);
-            reader.onloadend = () => {
-                const base64data = reader.result;
-                resolve({ success: true, filename, size: blob.size, mimeType, base64data, duration: dur });
-            }
-            reader.onerror = () => {
-                reject({ error: 'Failed to read blob' });
-            }
+            reader.readAsDataURL(slice);
+            reader.onloadend = () => resolve(reader.result);
+            reader.onerror = () => reject({ error: 'Failed to read recording slice' });
         });
+    };
+
+    // Frees memory after successful upload or cancellation.
+    window.__MSE_CLEAR_RECORDING_BUFFER__ = function () {
+        lastRecordingBlob = null;
+        lastRecordingMeta = null;
+        return { success: true };
     };
 
     // postMessage bridge for content.js

@@ -17,8 +17,10 @@ export let currentPlatform = "vod"  //default page
 export let istoggled = false; // Toggle state for reporting one/all URLs
 export let userId = null;  // Current user ID from login
 export let capturedScreenshotBase64 = null; // Base64 encoded screenshot captured from content script
-export let capturedVideoBase64 = null; // Base64 encoded video captured from MSE
+export let capturedVideo = null; // Recorded video + minimal tab context
 export const API_ENDPOINT = '172.168.1.64';
+export const CHUNK_SIZE = 10 * 1024 * 1024; // 10 MB
+export const MAX_VIDEO_DURATION = 480; // seconds
 
 // Helper Functions for State Management
 export const isSocialPlatform = (p) => [PLATFORMS.YOUTUBE, PLATFORMS.FACEBOOK, PLATFORMS.INSTAGRAM, PLATFORMS.TWITTER].includes(p);
@@ -31,8 +33,8 @@ export const setUserId = (id) => { userId = id; };
 export const getUserId = () => userId;
 export const setCapturedScreenshot = (val) => { capturedScreenshotBase64 = val; };
 export const getScreenshot = () => capturedScreenshotBase64;
-export const setCapturedVideo = (val) => { capturedVideoBase64 = val; };
-export const getCapturedVideo = () => capturedVideoBase64;
+export const setCapturedVideo = (val) => { capturedVideo = val; };
+export const getCapturedVideo = () => capturedVideo;
 export const indentifyCurrentPage = (p) => {
     if (p.includes("youtube.com")) {
         return PLATFORMS.YOUTUBE;

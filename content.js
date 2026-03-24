@@ -176,10 +176,20 @@ function observeYouTubeDOM() {
     }, 500);
   });
 
-  observer.observe(document.body, {
-    childList: true,
-    subtree: true
-  });
+  const startObserve = () => {
+    if (!document.body) return false;
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true
+    });
+    return true;
+  };
+
+  if (!startObserve()) {
+    document.addEventListener('DOMContentLoaded', () => {
+      startObserve();
+    }, { once: true });
+  }
 
   console.log("🔍 YouTube MutationObserver started");
 }
@@ -253,6 +263,15 @@ if (!window.__MSE_CONTENT_BRIDGE__) {
       return true;
     }
     // STOP_CAPTURE is handled directly by bg.js via executeScript — no relay needed
+  });
+
+  window.addEventListener('message', (e) => {
+    if (e.source !== window || e.data?.type !== '__MSE_PREVIEW_READY__') return;
+    chrome.runtime.sendMessage({
+      type: 'VIDEO_PREVIEW_READY',
+      previewUrl: e.data.previewUrl,
+      filename: e.data.filename
+    }).catch(() => { });
   });
 
   console.log('[Content] MSE bridge ready');

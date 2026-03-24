@@ -9,7 +9,9 @@ import {
     isSportsPlatform,
     isSocialPlatform,
     getScreenshot,
-    setCapturedScreenshot
+    setCapturedScreenshot,
+    MAX_VIDEO_DURATION,
+    setCapturedVideo
 } from '../config.js';
 
 /**
@@ -121,3 +123,211 @@ export const clearScreenshot = () => {
 
     console.log("🗑️ Screenshot cleared");
 };
+
+// ============ RECORDING ============
+
+let mseRecording = false;
+let mseStatsTimer = null;
+let mseAutoStopTimer = null;
+let mseActionInProgress = false;
+
+function fmt(bytes) {
+    if (!bytes) return '0 B';
+    const k = 1024, s = ['B', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return (bytes / Math.pow(k, i)).toFixed(1) + ' ' + s[i];
+}
+
+function fmtDur(sec) {
+    sec = Math.floor(sec || 0);
+    const m = Math.floor(sec / 60), s = sec % 60;
+    return m > 0 ? `${m}m ${s}s` : `${s}s`;
+}
+
+function setInfo(text, cls = '') {
+    const info = document.getElementById('info');
+    if (info) {
+        info.textContent = text;
+        info.className = cls;
+        if (cls === 'error') {
+            info.style.color = '#dc3545';
+        } else if (cls === 'recording') {
+            info.style.color = '#e03030';
+        } else if (cls === 'done') {
+            info.style.color = '#28a745';
+        } else {
+            info.style.color = '#555';
+        }
+    }
+}
+
+export function clearRecordingInfo() {
+    setInfo('', '');
+}
+
+function renderRecordedInfo(duration, size) {
+    const info = document.getElementById('info');
+    if (!info) return;
+
+    info.className = 'done';
+    info.style.color = '#28a745';
+    info.style.display = 'flex';
+    info.style.alignItems = 'center';
+    info.style.justifyContent = 'space-between';
+    info.style.gap = '8px';
+    info.innerHTML = '';
+
+    const label = document.createElement('span');
+    label.textContent = `✅ Recorded ${fmtDur(duration || 0)} • ${fmt(size || 0)}`;
+
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.title = 'Delete recorded stream';
+    clearBtn.textContent = '✕';
+    clearBtn.style.cssText = 'border:none;background:#ac0011;color:#fff;width:18px;height:18px;line-height:18px;border-radius:50%;font-size:12px;cursor:pointer;padding:0;';
+    clearBtn.onclick = () => {
+        const ok = confirm('Delete this recorded stream? You will need to record again.');
+        if (!ok) return;
+        setCapturedVideo(null);
+        setInfo('', '');
+        showSuccess('Recorded stream deleted.', 1800);
+    };
+
+    info.appendChild(label);
+    info.appendChild(clearBtn);
+}
+
+async function pollStats() {
+    try {
+        const s = await chrome.runtime.sendMessage({ type: 'GET_STATS' });
+        if (s && s.recording) {
+            setInfo(`${fmtDur(s.duration)}  •  ${fmt(s.size)}`, 'recording');
+        }
+    } catch (_) { }
+}
+
+export async function checkRecordingState() {
+    try {
+        const s = await chrome.runtime.sendMessage({ type: 'GET_STATS' });
+        if (s && s.recording) {
+            mseRecording = true;
+            const btn = document.getElementById('recordBtn');
+            if (btn) {
+                btn.style.display = 'flex';
+                btn.innerHTML = '<span class="rec-dot" style="width: 10px; height: 10px; background-color: #ef4444; border-radius: 50%; display: inline-block;"></span><span class="rec-text">STOP</span>';
+                btn.classList.add('recording');
+                btn.disabled = false;
+                if (!mseStatsTimer) {
+                    mseStatsTimer = setInterval(pollStats, 1000);
+                }
+            }
+        }
+    } catch (e) {
+        console.log("Not recording or couldn't fetch stats", e);
+    }
+}
+
+export async function handleRecordStream() {
+    if (mseActionInProgress) {
+        return;
+    }
+
+    mseActionInProgress = true;
+    const btn = document.getElementById('recordBtn');
+
+    async function startRecording() {
+        btn.disabled = true;
+        setInfo('Starting...', '');
+        try {
+            const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+            if (!tab || tab.url.startsWith('chrome')) {
+                setInfo('No valid video tab', 'error'); btn.disabled = false; return;
+            }
+            await chrome.runtime.sendMessage({ type: 'SET_TARGET_TAB', tabId: tab.id });
+            const r = await chrome.runtime.sendMessage({ type: 'START_CAPTURE' });
+            if (r?.error) {
+                setInfo(r.error, 'error'); btn.disabled = false; return;
+            }
+            mseRecording = true;
+            btn.innerHTML = '<span class="rec-dot" style="width: 10px; height: 10px; background-color: #ef4444; border-radius: 50%; display: inline-block;"></span><span class="rec-text">STOP</span>';
+            btn.classList.add('recording');
+            btn.disabled = false;
+            mseStatsTimer = setInterval(pollStats, 1000);
+            mseAutoStopTimer = setTimeout(() => stopRecording(true), MAX_VIDEO_DURATION * 1000);
+        } catch (e) {
+            setInfo('Error: ' + e.message, 'error');
+            btn.disabled = false;
+        }
+    }
+
+    async function stopRecording(auto = false) {
+        if (!mseRecording) return;
+        let waitTimer = null;
+        clearInterval(mseStatsTimer);
+        clearTimeout(mseAutoStopTimer);
+        mseStatsTimer = mseAutoStopTimer = null;
+
+        btn.disabled = true;
+        btn.classList.remove('recording');
+        btn.innerHTML = '<span class="rec-dot" style="width: 10px; height: 10px; background-color: #888; border-radius: 50%; display: inline-block;"></span><span class="rec-text">Wait...</span>';
+        setInfo(auto ? `Auto-stopped at ${MAX_VIDEO_DURATION}s — saving...` : 'Saving...', '');
+
+        try {
+            console.log('[MSE] STOP_CAPTURE requested from popup');
+            const stopRequestStart = performance.now();
+            let waitSeconds = 0;
+            waitTimer = setInterval(() => {
+                waitSeconds += 1;
+                if (waitSeconds % 5 === 0) console.log(`[MSE] STOP_CAPTURE waiting... ${waitSeconds}s`);
+                setInfo(`Saving... ${waitSeconds}s`, '');
+            }, 1000);
+
+            const stopPromise = chrome.runtime.sendMessage({ type: 'STOP_CAPTURE' });
+            const timeoutPromise = new Promise((_, reject) =>
+                setTimeout(() => reject(new Error('STOP_CAPTURE timed out after 120s')), 120000)
+            );
+            const r = await Promise.race([stopPromise, timeoutPromise]);
+            const popupRoundTripMs = Math.round(performance.now() - stopRequestStart);
+
+            if (r?.success) {
+                renderRecordedInfo(r.duration, r.size);
+                console.log(`[MSE] stop complete duration=${Math.floor(r.duration || 0)}s size=${r.size || 0}B chunks=${r.chunkCount || 0} popupRT=${popupRoundTripMs}ms bg=${r.backgroundTimingMs || 0}ms`);
+                const targetTabResponse = await chrome.runtime.sendMessage({ type: 'GET_TARGET_TAB' });
+                const targetTabId = targetTabResponse?.tabId || null;
+                const targetTab = targetTabId ? await chrome.tabs.get(targetTabId).catch(() => null) : null;
+                console.log('[MSE] capture finalized and ready for upload on Submit');
+                setCapturedVideo({
+                    recordingMode: 'streamed',
+                    filename: r.filename || null,
+                    mimeType: r.mimeType || null,
+                    size: r.size || null,
+                    duration: r.duration || null,
+                    tabId: targetTabId,
+                    tabUrl: targetTab?.url || null,
+                    platform: 'live'
+                });
+            } else {
+                setInfo('❌ ' + (r?.error || 'Failed'), 'error');
+            }
+        } catch (e) {
+            console.error('[MSE] STOP_CAPTURE failed:', e);
+            setInfo('Error: ' + e.message, 'error');
+        } finally {
+            if (waitTimer) { clearInterval(waitTimer); waitTimer = null; }
+        }
+
+        mseRecording = false;
+        btn.innerHTML = '<span class="rec-dot" style="width: 10px; height: 10px; background-color: #ef4444; border-radius: 50%; display: inline-block;"></span><span class="rec-text">REC</span>';
+        btn.disabled = false;
+    }
+
+    try {
+        if (mseRecording) {
+            await stopRecording(false);
+        } else {
+            await startRecording();
+        }
+    } finally {
+        mseActionInProgress = false;
+    }
+}

@@ -11,6 +11,7 @@
 import { convertBase64ToBlob } from './js/utils/storage.js';
 import { updateJob } from './js/utils/storage.js';
 import { isSocialPlatform, API_ENDPOINT } from './js/config.js';
+import { generateFailedUrlsReport, createDownloadSummary } from './js/utils/csvExport.js';
 
 /**
  * Check if user is logged in to the backend
@@ -207,35 +208,68 @@ export async function submitDiscoveryData(formData, screenshotBase64, currentPla
         method: "POST",
         body: submitData
       });
-      console.log("📩 Backend Response:", response);
+      console.log("📩 Raw Backend Response:", response);
+      const result = await response.json();
+      console.log("📩 Backend Response:", result);
 
       if (!response.ok) {
-        const errorBody = await response.json();
-        console.error("📩 Backend JSON Error Body:", errorBody);
-
-        // Handle URL submission errors
-        if (errorBody.urLsNotInserted && errorBody.urLsNotInserted.length > 0) {
-          console.log("errorBody.urLsNotInserted", [...errorBody.urLsNotInserted, `added: ${errorBody.urlsAdded} URLs`]);
-          return {
-            success: false,
-            error: "URL submission failed",
-            errorMessages: [...errorBody.urLsNotInserted, `added: ${errorBody.urlsAdded} URLs`]
-          };
-        }
-
         return {
           success: false,
           error: "Failed to submit data"
         };
-      }
+        // When all urls failed 
+      } else if (response.ok && result.numberOfURLsAdded === 0) {
+        // Handle URL submission errors
+        console.log(`No urls added because ${result.urLsNotInserted[0].reason}`)
 
-      const result = await response.json();
-      console.log("📩 Backend Response:", result);
+        return {
+          success: false,
+          error: `No urls added because ${result.urLsNotInserted[0].Reason}`,
+        };
+      } else if (response.ok && result.numberOfURLsAdded > 0 && result.urLsNotInserted && result.urLsNotInserted.length > 0) {
+        // Partial success: some URLs added, some failed
+        const failedCount = result.urLsNotInserted.length;
+
+        // If more than 2 failed URLs, download CSV
+        if (failedCount > 2) {
+          const metadata = {
+            assetName: result.assetName || 'unknown',
+            clientName: result.clientName || 'unknown'
+          };
+
+          generateFailedUrlsReport(result.urLsNotInserted, metadata);
+
+          return {
+            success: true,
+            partialSuccess: true,
+            message: createDownloadSummary(failedCount, result.numberOfURLsAdded)
+          };
+        } else {
+          // For 2 or fewer errors, show on screen
+          const formattedErrors = result.urLsNotInserted.map(item => {
+            const sourceUrl = item['Source URL'] || 'Unknown URL';
+            const reason = item.Reason || 'Unknown reason';
+            return `${sourceUrl} - ${reason}`;
+          });
+
+          formattedErrors.push(`✅ Successfully added: ${result.numberOfURLsAdded} URLs`);
+
+          return {
+            success: true,
+            partialSuccess: true,
+            errorMessages: formattedErrors
+          };
+        }
+      }
 
       return {
         success: true,
-        data: result
       };
+
+      // return {
+      //   success: true,
+      //   data: result
+      // };
     }
 
   } catch (error) {

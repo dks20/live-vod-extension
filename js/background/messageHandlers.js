@@ -13,6 +13,36 @@
 import { fastIPv4, recursiveIPv4 } from '../utils/dns.js';
 import { openDB } from '../utils/storage.js';
 import { runBatchAutomation } from './automation.js';
+import { uploadRecordingMultipartFromProvider } from '../utils/s3Upload.js';
+
+const STREAM_UPLOAD_CHUNK_SIZE = 8 * 1024 * 1024; // 8MB raw slice per transfer
+const STREAM_PARALLEL_UPLOADS = 3;
+
+async function executeInRecorderFrame({ tabId, frameId, func, args = [] }) {
+    const targeted = typeof frameId === 'number'
+        ? await chrome.scripting.executeScript({
+            target: { tabId, frameIds: [frameId] },
+            world: 'MAIN',
+            func,
+            args
+        }).catch(() => null)
+        : null;
+
+    const targetedValue = targeted?.[0]?.result;
+    if (targetedValue !== null && targetedValue !== undefined) {
+        return targetedValue;
+    }
+
+    const fallback = await chrome.scripting.executeScript({
+        target: { tabId, allFrames: true },
+        world: 'MAIN',
+        func,
+        args
+    });
+
+    const best = fallback.find(r => r?.result !== null && r?.result !== undefined);
+    return best?.result ?? null;
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // HANDLER FUNCTIONS
@@ -66,7 +96,8 @@ export async function handleResolveIP(message, _sender, sendResponse) {
  * Saves it to Chrome session storage so it survives between popup opens.
  */
 export async function handleSetTargetTab(message, _sender, sendResponse) {
-    await chrome.storage.session.set({ mseTargetTabId: message.tabId });
+    // Reset frame binding when target tab changes.
+    await chrome.storage.session.set({ mseTargetTabId: message.tabId, mseTargetFrameId: null });
     sendResponse({ success: true });
 }
 
@@ -125,6 +156,7 @@ export async function handleStartCapture(_message, _sender, sendResponse) {
     // Get all frames in the target tab
     let frames = [];
     try { frames = await chrome.webNavigation.getAllFrames({ tabId }) || []; } catch (_) { }
+    console.log("Frames in target tab:", frames);
 
     // Send START_CAPTURE to all frames in parallel
     const results = await Promise.all(
@@ -132,37 +164,168 @@ export async function handleStartCapture(_message, _sender, sendResponse) {
     );
 
     // Return the first successful response (or the first response, or an error)
+    const successIdx = results.findIndex(r => r?.success);
     const filtered = results.filter(Boolean);
+
+    if (successIdx >= 0 && frames[successIdx]) {
+        await chrome.storage.session.set({ mseTargetFrameId: frames[successIdx].frameId });
+    } else {
+        await chrome.storage.session.set({ mseTargetFrameId: null });
+    }
+
     sendResponse(filtered.find(r => r?.success) || filtered[0] || { error: 'No response from any frame' });
 }
 
 /**
  * STOP_CAPTURE
- * Popup says: "Stop recording and download the captured video."
- * Injects a script into the target tab that calls __MSE_TRIGGER_DOWNLOAD__,
+ * Popup says: "Stop recording and finalize the captured video."
+ * Injects a script into the target tab that calls __MSE_EXTRACT_RECORDING__,
  * a function set up by the content script when recording started.
  */
 export async function handleStopCapture(_message, _sender, sendResponse) {
-    const { mseTargetTabId: tabId } = await chrome.storage.session.get('mseTargetTabId');
+    const { mseTargetTabId: tabId, mseTargetFrameId } = await chrome.storage.session.get(['mseTargetTabId', 'mseTargetFrameId']);
 
     if (!tabId) { sendResponse({ error: 'No tab set' }); return; }
 
     try {
-        // Run the download trigger in all frames (it's a no-op in frames without a recorder)
+        const bgStart = performance.now();
+        // Prefer targeted frame (fast path), fallback to all frames.
+        const target = (typeof mseTargetFrameId === 'number')
+            ? { tabId, frameIds: [mseTargetFrameId] }
+            : { tabId, allFrames: true };
+
         const results = await chrome.scripting.executeScript({
-            target: { tabId, allFrames: true },
+            target,
             world: 'MAIN', // run in the page's JS context (not extension context)
             func: async () => {
-                if (typeof window.__MSE_TRIGGER_DOWNLOAD__ !== 'function') return null;
-                return await window.__MSE_TRIGGER_DOWNLOAD__();
+                if (typeof window.__MSE_EXTRACT_RECORDING__ !== 'function') return null;
+                return await window.__MSE_EXTRACT_RECORDING__();
+            }
+        });
+        const executeScriptMs = Math.round(performance.now() - bgStart);
+
+        // Return whichever frame successfully produced the recording payload.
+        const best = results?.find(r => r?.result?.success);
+        if (best?.result) {
+            console.log(`[MSE][BG] stop finalized in ${executeScriptMs}ms`);
+            sendResponse({
+                ...best.result,
+                backgroundTimingMs: executeScriptMs,
+                usedFrameId: typeof mseTargetFrameId === 'number' ? mseTargetFrameId : null
+            });
+        } else {
+            console.warn('[MSE][BG] STOP_CAPTURE no successful frame');
+            sendResponse({
+                error: 'No active recorder. Is video playing?',
+                backgroundTimingMs: executeScriptMs,
+                usedFrameId: typeof mseTargetFrameId === 'number' ? mseTargetFrameId : null
+            });
+        }
+    } catch (e) {
+        console.error('[MSE][BG] STOP_CAPTURE error:', e);
+        sendResponse({ error: e.message });
+    }
+}
+
+/**
+ * UPLOAD_CAPTURED_RECORDING
+ * Upload finalized recording from page memory in 8MB chunks with 3 parallel workers.
+ * Backend provides all presigned URLs upfront in the initiate response.
+ */
+export async function handleUploadCapturedRecording(message, _sender, sendResponse) {
+    const { mseTargetTabId: tabId, mseTargetFrameId } = await chrome.storage.session.get(['mseTargetTabId', 'mseTargetFrameId']);
+
+    if (!tabId) {
+        sendResponse({ error: 'No tab set', code: 'NO_TARGET_TAB' });
+        return;
+    }
+
+    const chunkSize = message?.chunkSize || STREAM_UPLOAD_CHUNK_SIZE;
+    const parallelUploads = message?.parallelUploads || STREAM_PARALLEL_UPLOADS;
+
+    try {
+        // Generate unique UUID for this video upload
+        const videoId = crypto.randomUUID();
+        console.log(`[MSE][BG] upload start videoId=${videoId} chunkSize=${chunkSize} parallel=${parallelUploads}`);
+
+        // Get recording metadata from page context
+        const meta = await executeInRecorderFrame({
+            tabId,
+            frameId: mseTargetFrameId,
+            func: () => {
+                if (typeof window.__MSE_GET_RECORDING_META__ !== 'function') return null;
+                return window.__MSE_GET_RECORDING_META__();
             }
         });
 
-        // Return whichever frame successfully triggered the download
-        const best = results?.find(r => r?.result?.success);
-        sendResponse(best?.result || { error: 'No active recorder. Is video playing?' });
-    } catch (e) {
-        sendResponse({ error: e.message });
+        if (!meta?.recordingReady || !meta?.size) {
+            sendResponse({ error: 'No finalized recording found to upload. Please record again.', code: 'NO_RECORDING_BUFFER' });
+            return;
+        }
+
+        // Upload with new backend API contract:
+        // - videoId: UUID generated above
+        // - Backend handles presigning and returns all presigned URLs upfront
+        const uploadResult = await uploadRecordingMultipartFromProvider({
+            videoId,
+            fileSize: meta.size,
+            contentType: message?.contentType || meta.mimeType,
+            filename: message?.filename || meta.filename,
+            chunkSize,
+            parallelUploads,
+            // Callback to read 8MB chunks from page memory
+            readChunkDataUrl: async (start, end) => {
+                return await executeInRecorderFrame({
+                    tabId,
+                    frameId: mseTargetFrameId,
+                    func: async (sliceStart, sliceEnd) => {
+                        if (typeof window.__MSE_READ_RECORDING_SLICE_BASE64__ !== 'function') return null;
+                        return await window.__MSE_READ_RECORDING_SLICE_BASE64__(sliceStart, sliceEnd);
+                    },
+                    args: [start, end]
+                });
+            }
+        });
+
+        // Clean up recording buffer from page memory after successful upload
+        await executeInRecorderFrame({
+            tabId,
+            frameId: mseTargetFrameId,
+            func: () => {
+                if (typeof window.__MSE_CLEAR_RECORDING_BUFFER__ !== 'function') return null;
+                return window.__MSE_CLEAR_RECORDING_BUFFER__();
+            }
+        }).catch(() => null);
+
+        // Return success with file URL and metadata
+        sendResponse({
+            success: true,
+            ...uploadResult,
+            IsVideoUploaded: true,
+            code: 'UPLOAD_SUCCESS'
+        });
+        console.log(`[MSE][BG] upload complete videoId=${videoId} size=${uploadResult.fileSize}B`);
+    } catch (err) {
+        // Log error with proper status code for debugging
+        const statusCode = err?.message?.match(/\(\d+\)/)?.[0] || 'unknown';
+        console.error('[MSE][BG] UPLOAD_CAPTURED_RECORDING failed', {
+            error: err?.message,
+            statusCode
+        });
+
+        // Map HTTP error codes to user-friendly messages
+        let errorCode = 'UPLOAD_FAILED';
+        if (err?.message?.includes('(400)')) errorCode = 'INVALID_REQUEST';
+        if (err?.message?.includes('(401)')) errorCode = 'UNAUTHORIZED';
+        if (err?.message?.includes('(403)')) errorCode = 'FORBIDDEN';
+        if (err?.message?.includes('(409)')) errorCode = 'CONFLICT';
+        if (err?.message?.includes('(500)')) errorCode = 'SERVER_ERROR';
+
+        sendResponse({
+            error: err?.message || 'Recording upload failed',
+            IsVideoUploaded: false,
+            code: errorCode
+        });
     }
 }
 
@@ -212,7 +375,7 @@ export async function handleSaveJob({ url, platform }) {
         console.log('✅ Job saved successfully');
 
         // Notify the side panel so the URL list updates immediately
-        chrome.runtime.sendMessage({ type: 'JOB_SAVED', platform }).catch(() => {});
+        chrome.runtime.sendMessage({ type: 'JOB_SAVED', platform }).catch(() => { });
 
         return { status: 'ok' };
     } catch (err) {
@@ -285,6 +448,7 @@ export function setupMessageRouter({ tabIdToLatest, isRunning, setRunning, setTa
         GET_STATS: handleGetStats,
         START_CAPTURE: handleStartCapture,
         STOP_CAPTURE: handleStopCapture,
+        UPLOAD_CAPTURED_RECORDING: handleUploadCapturedRecording,
         SAVE_JOB: handleSaveJobMsg,
     };
 
