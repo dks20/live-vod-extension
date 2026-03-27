@@ -126,25 +126,35 @@ export const clearScreenshot = () => {
 
 // ============ RECORDING ============
 
+// In-memory state for the popup recording lifecycle.
 let mseRecording = false;
 let mseStatsTimer = null;
 let mseAutoStopTimer = null;
 let mseActionInProgress = false;
 
-function fmt(bytes) {
+/**
+ * Convert raw bytes to a short human-readable string.
+ */
+function formatBytes(bytes) {
     if (!bytes) return '0 B';
     const k = 1024, s = ['B', 'KB', 'MB', 'GB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return (bytes / Math.pow(k, i)).toFixed(1) + ' ' + s[i];
 }
 
-function fmtDur(sec) {
+/**
+ * Convert seconds to a simple duration label.
+ */
+function formatDuration(sec) {
     sec = Math.floor(sec || 0);
     const m = Math.floor(sec / 60), s = sec % 60;
     return m > 0 ? `${m}m ${s}s` : `${s}s`;
 }
 
-function setInfo(text, cls = '') {
+/**
+ * Update the recording info/status line in the popup.
+ */
+function setRecordingInfo(text, cls = '') {
     const info = document.getElementById('info');
     if (info) {
         info.textContent = text;
@@ -162,9 +172,12 @@ function setInfo(text, cls = '') {
 }
 
 export function clearRecordingInfo() {
-    setInfo('', '');
+    setRecordingInfo('', '');
 }
 
+/**
+ * Render final recording details with a delete action.
+ */
 function renderRecordedInfo(duration, size) {
     const info = document.getElementById('info');
     if (!info) return;
@@ -178,7 +191,7 @@ function renderRecordedInfo(duration, size) {
     info.innerHTML = '';
 
     const label = document.createElement('span');
-    label.textContent = `✅ Recorded ${fmtDur(duration || 0)} • ${fmt(size || 0)}`;
+    label.textContent = `✅ Recorded ${formatDuration(duration || 0)} • ${formatBytes(size || 0)}`;
 
     const clearBtn = document.createElement('button');
     clearBtn.type = 'button';
@@ -189,7 +202,12 @@ function renderRecordedInfo(duration, size) {
         const ok = confirm('Delete this recorded stream? You will need to record again.');
         if (!ok) return;
         setCapturedVideo(null);
-        setInfo('', '');
+        setRecordingInfo('', '');
+        // clear recording preview from extension UI
+        const videoPreviewContainer = document.getElementById('videoPreviewContainer');
+        if (videoPreviewContainer) {
+            videoPreviewContainer.style.display = 'none';
+        }
         showSuccess('Recorded stream deleted.', 1800);
     };
 
@@ -197,15 +215,21 @@ function renderRecordedInfo(duration, size) {
     info.appendChild(clearBtn);
 }
 
-async function pollStats() {
+/**
+ * Poll live recording stats from background and refresh the info label.
+ */
+async function pollRecordingStats() {
     try {
         const s = await chrome.runtime.sendMessage({ type: 'GET_STATS' });
         if (s && s.recording) {
-            setInfo(`${fmtDur(s.duration)}  •  ${fmt(s.size)}`, 'recording');
+            setRecordingInfo(`${formatDuration(s.duration)}  •  ${formatBytes(s.size)}`, 'recording');
         }
     } catch (_) { }
 }
 
+/**
+ * Restore recording button state if recording is already active.
+ */
 export async function checkRecordingState() {
     try {
         const s = await chrome.runtime.sendMessage({ type: 'GET_STATS' });
@@ -218,7 +242,7 @@ export async function checkRecordingState() {
                 btn.classList.add('recording');
                 btn.disabled = false;
                 if (!mseStatsTimer) {
-                    mseStatsTimer = setInterval(pollStats, 1000);
+                    mseStatsTimer = setInterval(pollRecordingStats, 1000);
                 }
             }
         }
@@ -235,32 +259,38 @@ export async function handleRecordStream() {
     mseActionInProgress = true;
     const btn = document.getElementById('recordBtn');
 
-    async function startRecording() {
+    /**
+     * Start capture in background and switch button to STOP state.
+     */
+    async function startRecordingSession() {
         btn.disabled = true;
-        setInfo('Starting...', '');
+        setRecordingInfo('Starting...', '');
         try {
             const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
             if (!tab || tab.url.startsWith('chrome')) {
-                setInfo('No valid video tab', 'error'); btn.disabled = false; return;
+                setRecordingInfo('No valid video tab', 'error'); btn.disabled = false; return;
             }
             await chrome.runtime.sendMessage({ type: 'SET_TARGET_TAB', tabId: tab.id });
             const r = await chrome.runtime.sendMessage({ type: 'START_CAPTURE' });
             if (r?.error) {
-                setInfo(r.error, 'error'); btn.disabled = false; return;
+                setRecordingInfo(r.error, 'error'); btn.disabled = false; return;
             }
             mseRecording = true;
             btn.innerHTML = '<span class="rec-dot" style="width: 10px; height: 10px; background-color: #ef4444; border-radius: 50%; display: inline-block;"></span><span class="rec-text">STOP</span>';
             btn.classList.add('recording');
             btn.disabled = false;
-            mseStatsTimer = setInterval(pollStats, 1000);
-            mseAutoStopTimer = setTimeout(() => stopRecording(true), MAX_VIDEO_DURATION * 1000);
+            mseStatsTimer = setInterval(pollRecordingStats, 1000);
+            mseAutoStopTimer = setTimeout(() => stopRecordingSession(true), MAX_VIDEO_DURATION * 1000);
         } catch (e) {
-            setInfo('Error: ' + e.message, 'error');
+            setRecordingInfo('Error: ' + e.message, 'error');
             btn.disabled = false;
         }
     }
 
-    async function stopRecording(auto = false) {
+    /**
+     * Stop capture, wait for finalization, then store recording metadata.
+     */
+    async function stopRecordingSession(auto = false) {
         if (!mseRecording) return;
         let waitTimer = null;
         clearInterval(mseStatsTimer);
@@ -270,7 +300,7 @@ export async function handleRecordStream() {
         btn.disabled = true;
         btn.classList.remove('recording');
         btn.innerHTML = '<span class="rec-dot" style="width: 10px; height: 10px; background-color: #888; border-radius: 50%; display: inline-block;"></span><span class="rec-text">Wait...</span>';
-        setInfo(auto ? `Auto-stopped at ${MAX_VIDEO_DURATION}s — saving...` : 'Saving...', '');
+    setRecordingInfo(auto ? `Auto-stopped at ${MAX_VIDEO_DURATION}s — saving...` : 'Saving...', '');
 
         try {
             console.log('[MSE] STOP_CAPTURE requested from popup');
@@ -279,7 +309,7 @@ export async function handleRecordStream() {
             waitTimer = setInterval(() => {
                 waitSeconds += 1;
                 if (waitSeconds % 5 === 0) console.log(`[MSE] STOP_CAPTURE waiting... ${waitSeconds}s`);
-                setInfo(`Saving... ${waitSeconds}s`, '');
+                setRecordingInfo(`Saving... ${waitSeconds}s`, '');
             }, 1000);
 
             const stopPromise = chrome.runtime.sendMessage({ type: 'STOP_CAPTURE' });
@@ -307,11 +337,11 @@ export async function handleRecordStream() {
                     platform: 'live'
                 });
             } else {
-                setInfo('❌ ' + (r?.error || 'Failed'), 'error');
+                setRecordingInfo('❌ ' + (r?.error || 'Failed'), 'error');
             }
         } catch (e) {
             console.error('[MSE] STOP_CAPTURE failed:', e);
-            setInfo('Error: ' + e.message, 'error');
+            setRecordingInfo('Error: ' + e.message, 'error');
         } finally {
             if (waitTimer) { clearInterval(waitTimer); waitTimer = null; }
         }
@@ -323,9 +353,9 @@ export async function handleRecordStream() {
 
     try {
         if (mseRecording) {
-            await stopRecording(false);
+            await stopRecordingSession(false);
         } else {
-            await startRecording();
+            await startRecordingSession();
         }
     } finally {
         mseActionInProgress = false;

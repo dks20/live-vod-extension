@@ -54,11 +54,7 @@
             lastRecordingBlob = null;
             lastRecordingMeta = null;
 
-            mediaRecorder = new MediaRecorder(stream, {
-                mimeType,
-                videoBitsPerSecond: 1_500_000,  // 1.5 Mbps — consistent across all systems
-                audioBitsPerSecond: 128_000      // 128 kbps audio
-            });
+            mediaRecorder = new MediaRecorder(stream, { mimeType });
             mediaRecorder.ondataavailable = (e) => {
                 if (e.data && e.data.size > 0) {
                     chunks.push(e.data);

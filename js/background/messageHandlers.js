@@ -56,7 +56,7 @@ async function executeInRecorderFrame({ tabId, frameId, func, args = [] }) {
  */
 export function handleGetCurrentStream(tabIdToLatest, message, _sender, sendResponse) {
     const data = tabIdToLatest.get(message.tabId) || {};
-    console.log(`Popup requested data for tab (${message.tabId}):`, data.lastAny);
+    console.log(`Popup requested data for tab (${message.tabId} , ${message.tabUrl}):`, data.lastAny);
     sendResponse({
         tabUrl: data.tabUrl ?? null,
         lastAny: data.lastAny ?? null,

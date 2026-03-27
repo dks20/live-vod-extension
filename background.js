@@ -36,7 +36,7 @@ setupMessageRouter({ tabIdToLatest, isRunning, setRunning, setTabId });
 // ── Media URL Regex ───────────────────────────────────────────────────────────
 const mediaRegex = /https?:\/\/.*(?:\.(m3u8|ts|flv|mp4)|[\/=](m3u8|ts|flv|mp4)(?:[\/&?]|$))/i;
 
-// ── URL Extension Detector ────────────────────────────────────────────────────
+// ── URL Extension Detect it detectes wheater stream source is m3u8, ts, flv, mp4 ────────────────────────────────────────────────────
 function getExt(url) {
   try {
     const clean = url.toLowerCase().split('#')[0].split('?')[0];
@@ -49,24 +49,49 @@ function getExt(url) {
 }
 
 // ── Tab Media Tracker ─────────────────────────────────────────────────────────
-async function setLatestMediaUrlForTab(tabId, url, initiator = '') {
+/**
+ * Save the latest media URL for a tab and optionally refresh page-level metadata.
+ *
+ * @param {number} tabId - Target tab id we believe owns this media request.
+ * @param {string} url - The media URL captured from webRequest.
+ * @param {string} sourceType - Which listener found this URL (onBeforeRequest/onHeadersReceived).
+ * @param {string} requestInitiator - Origin that triggered the request (if available).
+ */
+async function setLatestMediaUrlForTab(tabId, url, sourceType = 'onBeforeRequest', requestInitiator = '') {
   if (tabId < 0 || !url) return;
-  const ext = getExt(url);
-  if (!['m3u8', 'ts', 'flv', 'mp4'].includes(ext)) return;
 
-  const cleaned = url?.trim() || null; // preserve full URL including auth tokens
-  if (!cleaned) return;
+  // Extension type is used as a key in `current[ext]` below.
+  // Keep this outside condition so it is always available.
+  const ext = getExt(url);
+  console.log('Extension type:', ext);
+
+  // onBeforeRequest is URL-driven, but if extension is available,
+  // keep only known media extensions in this tracker.
+  if (sourceType === "onBeforeRequest" && ext && !['m3u8', 'ts', 'flv', 'mp4'].includes(ext)) return;
+
+  const cleanedUrl = url?.trim() || null; // preserve full URL including auth tokens
+  if (!cleanedUrl) return;
 
   const current = tabIdToLatest.get(tabId) || {
     tabUrl: null, lastAny: null, m3u8: null, ts: null, flv: null, language: null, iframeSrc: null
   };
-  current.lastAny = cleaned;
-  current[ext] = cleaned;
+
+  // Preference rule: keep onBeforeRequest as primary source.
+  // If tab already has media URL, don't let onHeadersReceived overwrite it.
+  if (sourceType === "onHeadersReceived" && current.lastAny) return;
+
+  current.lastAny = cleanedUrl;
+  if (ext) current[ext] = cleanedUrl;
+  if (ext === 'mp4' && !current.m3u8) current.m3u8 = cleanedUrl;
+  // For header-identified media without visible extension, use m3u8 bucket as fallback.
+  if (!ext && sourceType === "onHeadersReceived") current.m3u8 = cleanedUrl;
   tabIdToLatest.set(tabId, current);
 
   let tabUrl = null;
   try { const tab = await chrome.tabs.get(tabId); tabUrl = tab?.url || null; } catch (_) { }
-  if (tabUrl !== current.tabUrl) collectMediaInfo(tabId, initiator).catch(() => { });
+
+  // If tab URL changed since last snapshot, refresh language/iframe metadata.
+  if (tabUrl !== current.tabUrl) collectMediaInfo(tabId, requestInitiator).catch(() => { });
 }
 
 async function getActiveTab() {
@@ -74,16 +99,51 @@ async function getActiveTab() {
   catch { return null; }
 }
 
-// Sends a probe message to a tab to see if it matches the media URL/initiator
-async function probeTab(tabId, url, initiator) {
+/**
+ * Resolve the most likely owner tab for a network request.
+ * 1) Use details.tabId when available
+ * 2) Probe active tab
+ * 3) Probe all tabs in parallel
+ * 4) Script-injection fallback on active tab using initiator
+ */
+async function resolveOwnerTabId(details, url, requestInitiator = '') {
+  let tabId = details.tabId;
+  if (tabId != null && tabId >= 0) return tabId;
+
+  const active = await getActiveTab();
+  if (active && await probeTab(active.id, url, requestInitiator)) return active.id;
+
   try {
-    const resp = await chrome.tabs.sendMessage(tabId, { command: 'probeMediaUrl', url, initiator });
+    const tabs = await chrome.tabs.query({});
+    const others = active ? tabs.filter(t => t.id !== active.id) : tabs;
+    const matchedTabId = await Promise.any(
+      others.map(t =>
+        probeTab(t.id, url, requestInitiator).then(ok => ok ? t.id : Promise.reject())
+      )
+    );
+    return matchedTabId;
+  } catch (_) {
+    // no-op: no tab matched via probe
+  }
+
+  if (active && requestInitiator && await sameSourceInPage(active.id, requestInitiator)) {
+    return active.id;
+  }
+
+  return -1;
+}
+
+// Ask a tab's content script if the request likely belongs to that tab.
+// The content script matches by seen URL and by initiator/page/iframe checks.
+async function probeTab(tabId, url, requestInitiator) {
+  try {
+    const resp = await chrome.tabs.sendMessage(tabId, { command: 'probeMediaUrl', url, initiator: requestInitiator });
     return !!(resp && resp.match);
   } catch (_) { return false; }
 }
 
 // Falls back to script injection when tabId is unknown
-async function sameSourceInPage(tabId, initiator) {
+async function sameSourceInPage(tabId, requestInitiator) {
   try {
     const [result] = await chrome.scripting.executeScript({
       target: { tabId },
@@ -97,49 +157,58 @@ async function sameSourceInPage(tabId, initiator) {
         } catch (_) { }
         return false;
       },
-      args: [initiator]
+      args: [requestInitiator]
     });
     return !!result?.result;
   } catch (_) { return false; }
 }
+
+
+// Content-type-based capture path.
+// Useful when URL doesn't visibly end with .m3u8/.ts but response headers reveal media.
+chrome.webRequest.onHeadersReceived.addListener((details) => {
+  (async () => {
+
+    const url = details.url || '';
+    if (mediaRegex.test(url)) return; // already captured by onBeforeRequest path
+
+    // Header-based fallback path: use content-type, not URL extension.
+    const ct = details.responseHeaders
+      ?.find(h => h.name.toLowerCase() === 'content-type')?.value || '';
+
+
+    if (!(ct.includes('video/') || ct.includes('application/vnd.apple.mpegurl') || ct.includes('application/x-mpegurl'))) {
+      return;
+    }
+
+    console.log('onHeadersReceived for URL:', url);
+    const requestInitiator = details.initiator || '';
+    const tabId = await resolveOwnerTabId(details, url, requestInitiator);
+
+    if (tabId >= 0) {
+      setLatestMediaUrlForTab(tabId, url, 'onHeadersReceived', requestInitiator);
+    }
+  })();
+}, { urls: ['<all_urls>'] }, ['responseHeaders']);
+
+
 
 // ── Network Interceptor ───────────────────────────────────────────────────────
 // ✅ FIX #2: Outer listener is synchronous (MV3 requirement).
 //    Async work runs in a fire-and-forget IIFE so awaits are never dropped.
 chrome.webRequest.onBeforeRequest.addListener((details) => {
   (async () => {
+    // Primary path: URL-based match (preferred over onHeadersReceived).
     const url = details.url || '';
     if (!mediaRegex.test(url)) return;
+    console.log('onBeforeRequest for URL:', url);
 
-    let tabId = details.tabId;
+    const requestInitiator = details.initiator || '';
+    const tabId = await resolveOwnerTabId(details, url, requestInitiator);
 
-    if (tabId == null || tabId < 0) {
-      const initiator = details.initiator || '';
-
-      // Stage 1: active tab (covers 95%+ of cases instantly)
-      const active = await getActiveTab();
-      if (active && await probeTab(active.id, url, initiator)) tabId = active.id;
-
-      // Stage 2 (FIX #1): race ALL remaining tabs in parallel
-      if (tabId == null || tabId < 0) {
-        try {
-          const tabs = await chrome.tabs.query({});
-          const others = active ? tabs.filter(t => t.id !== active.id) : tabs;
-          tabId = await Promise.any(
-            others.map(t =>
-              probeTab(t.id, url, initiator).then(ok => ok ? t.id : Promise.reject())
-            )
-          );
-        } catch (_) { /* AggregateError = no match, that's fine */ }
-      }
-
-      // Stage 3: script injection last resort
-      if ((tabId == null || tabId < 0) && active && initiator) {
-        if (await sameSourceInPage(active.id, initiator)) tabId = active.id;
-      }
+    if (tabId >= 0) {
+      setLatestMediaUrlForTab(tabId, url, 'onBeforeRequest', requestInitiator);
     }
-
-    if (tabId != null && tabId >= 0) setLatestMediaUrlForTab(tabId, url, details.initiator || '');
   })();
 }, { urls: ['<all_urls>'] });
 
@@ -152,7 +221,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
     currentAutomationTabId = null;
     // Notify side panel so URL list refreshes after forced stop
     const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => [null]);
-    if (activeTab) await notifySidePanelOfTabChange(activeTab.id).catch(() => {});
+    if (activeTab) await notifySidePanelOfTabChange(activeTab.id).catch(() => { });
   }
 });
 
@@ -163,7 +232,7 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
     automationRunning = false;
     currentAutomationTabId = null;
     // Notify side panel so URL list refreshes after forced stop
-    await notifySidePanelOfTabChange(activeInfo.tabId).catch(() => {});
+    await notifySidePanelOfTabChange(activeInfo.tabId).catch(() => { });
     return;
   }
 
@@ -196,6 +265,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 
   if (changeInfo.status === 'complete' && tab.active) {
     console.log(`Tab updated: ${tabId}`);
+    // tabIdToLatest.delete(tabId); // Don't clear on update — keep existing media URL until we see a new one. Otherwise side panel loses context during page navigations.
     await notifySidePanelOfTabChange(tabId);
   }
 });

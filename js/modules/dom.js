@@ -38,6 +38,7 @@ export const elements = {
     m3u8UrlContainer: document.getElementById("m3u8UrlContainer"),
     currentM3u8UrlInput: document.getElementById("currentM3u8UrlInput"),
     editM3u8UrlBtn: document.getElementById("editM3u8UrlBtn"),
+    extraSourceUrlsInput: document.getElementById("extraSourceUrlsInput"),
     sendToMediaScan: document.getElementById("sendToMediaScan"),
     websiteLanguage: document.getElementById("websiteLanguage"),
     clearCurrentUrlBtn: document.getElementById("clearCurrentUrlBtn"),
@@ -503,6 +504,43 @@ export function initializeDDLDomainExtraction() {
     });
 
     updateDDLButtonVisibility();
+}
+
+/**
+ * Sync DDL Index 1 from the currently selected source URL.
+ *
+ * Rule:
+ * - Require both a valid source URL and a valid M3U8 URL.
+ * - If either is missing/placeholder, clear DDL Index 1.
+ */
+export function syncDDLIndex1WithSourceUrls() {
+    const ddlInput1 = document.getElementById("ddlInput1");
+    if (!ddlInput1) return;
+
+    const m3u8Value = elements.currentM3u8UrlInput?.value?.trim() || "";
+    const sourceValue = (elements.currentSourceUrlInput?.value || '')
+        .split("\n")
+        .map(s => s.trim())
+        .find(Boolean) || '';
+
+    const isSourceValid = sourceValue &&
+        sourceValue !== "No iframe URLs found" &&
+        sourceValue !== "No iframe or stream URLs found" &&
+        sourceValue !== "Loading..." &&
+        sourceValue !== "Error fetching URLs";
+
+    const isM3u8Valid = m3u8Value &&
+        m3u8Value !== "No HLS URLs found" &&
+        m3u8Value !== "Loading..." &&
+        m3u8Value !== "Error fetching URLs";
+
+    if (isSourceValid && isM3u8Valid) {
+        ddlInput1.value = sourceValue;
+        console.log("[SYNC] DDL Index 1 synced with selected source URL:", sourceValue);
+    } else {
+        ddlInput1.value = "";
+        console.log("[SYNC] DDL Index 1 cleared (both M3U8 and Source URL required)");
+    }
 }
 
 

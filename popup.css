@@ -372,14 +372,14 @@ body {
 }
 
 .btn-primary {
-  background: #0d244b;
+  background: #ff9728;
   /* Brand Navy */
   color: #fff;
   border-radius: 8px;
 }
 
 .btn-primary:hover {
-  background: #0a4b9c;
+  background: #ffc82b;
   /* Brand Blue */
   transform: translateY(-1px);
   box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);

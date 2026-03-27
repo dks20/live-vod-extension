@@ -59,7 +59,8 @@ import {
   updateUrlCounts,
   adjustTextareaRows,
   populateSimpleUrlList,
-  initializeDDLDomainExtraction
+  initializeDDLDomainExtraction,
+  syncDDLIndex1WithSourceUrls
 } from './js/modules/dom.js';
 
 // Phase 3 — toggle and form logic moved to dedicated modules
@@ -162,6 +163,7 @@ function resetSportsViewForNewTab(url) {
 
   elements.currentSourceUrlInput.value = "";
   elements.currentM3u8UrlInput.value = "";
+  elements.extraSourceUrlsInput.value = "";
 
   hideElements(["sourceUrlContainer", "m3u8UrlContainer", "infringingUrlContainer"]);
   console.log('URL sections hidden, Get URLs button shown');
@@ -327,7 +329,7 @@ function showVideoPreview(previewUrl) {
 
 /*** Check if user is logged in and load dropdown data */
 async function checkLogin() {
-  console.log("ðŸ” Checking login status...");
+  console.log("[AUTH] Checking login status...");
 
   // Check cached data first
   const cached = await getCachedLoginData();
@@ -339,7 +341,7 @@ async function checkLogin() {
   let detectedPlatform = indentifyCurrentPage(activeUrl) || PLATFORMS.VOD;
 
   if (cached.isCacheValid) {
-    console.log("âœ… Using cached data");
+    console.log("[OK] Using cached data");
     setUserId(cached.loginInfo.userId, 'checkLogin:cached');
 
     if (isSocialPlatform(detectedPlatform)) {
@@ -376,21 +378,21 @@ async function checkLogin() {
 
   try {
     // Fetch fresh data with timeout
-    console.log("ðŸ”„ Fetching fresh data...");
+    console.log("[SYNC] Fetching fresh data...");
     const loginResult = await checkLoginStatus();
     console.log("loginResult---------------", loginResult);
 
     if (loginResult.success) {
       showSuccess("You Logged in successfully!", 5000);
       displayUi(detectedPlatform, activeUrl);
-      console.log("âœ… Login successful");
+      console.log("[OK] Login successful");
       setUserId(loginResult.userId, 'checkLogin:fresh');
 
       // Fetch dropdown data
       const dropdownResult = await fetchDropdownData();
 
       if (dropdownResult.success) {
-        console.log('âœ… Dropdown data loaded:', dropdownResult.data);
+        console.log('[OK] Dropdown data loaded:', dropdownResult.data);
         // Cache the data
         await cacheLoginData(getUserId(), dropdownResult.data);
         // Initialize dropdowns
@@ -405,7 +407,7 @@ async function checkLogin() {
         showError(`Failed to load dropdown data: ${dropdownResult.error}`);
       }
     } else {
-      console.log("âŒ Not logged in");
+      console.log("[ERROR] Not logged in");
       setUserId(null, 'checkLogin:notLoggedIn');
       hideLoadingMessage();
       errorHandler.handleAuth(ERROR_MESSAGES.NOT_LOGGED_IN);
@@ -425,7 +427,7 @@ async function handlePasteInUrlBox(event) {
 
   const platform = getCurrentPlatform()?.toLowerCase() || PLATFORMS.YOUTUBE;
 
-  // ðŸ” Define platform regexes
+  // Define platform regexes
   const regexMap = {
     youtube: /(?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/g,
 
@@ -449,7 +451,7 @@ async function handlePasteInUrlBox(event) {
     return;
   }
 
-  // âœ… Normalize and deduplicate based on platform
+  // Normalize and deduplicate based on platform
   let newUrls = [];
   switch (platform) {
     case "youtube":
@@ -521,10 +523,10 @@ async function handlePasteInUrlBox(event) {
       behavior: "smooth",
     });
 
-    showSuccess(`âœ… Added ${uniqueNewUrls.length} new ${platform} URL(s).`, 3000);
+    showSuccess(`[OK] Added ${uniqueNewUrls.length} new ${platform} URL(s).`, 3000);
 
   } catch (error) {
-    console.error(`âŒ Error processing ${platform} URLs:`, error);
+    console.error(`[ERROR] Error processing ${platform} URLs:`, error);
     showError(`Failed to process ${platform} URLs.`, 3000);
   }
 
@@ -541,7 +543,7 @@ async function handlePasteInUrlBox(event) {
  */
 async function getUrlsFromPage() {
   try {
-    console.log("ðŸ” Getting URLs from page...");
+    console.log("[SCAN] Getting URLs from page...");
 
     if (elements.infringingUrlContainer) elements.infringingUrlContainer.style.display = "block";
     if (elements.sourceUrlContainer) elements.sourceUrlContainer.style.display = "block";
@@ -569,7 +571,7 @@ async function getUrlsFromPage() {
     // const savedUrls = await loadEditedUrlsForCurrentTab();
     try {
 
-      // 3ï¸âƒ£ Ask BACKGROUND SCRIPT for media info
+      // 3) Ask BACKGROUND SCRIPT for media info
       const data = await new Promise((resolve) => {
         chrome.runtime.sendMessage({ action: "getCurrentStream", tabUrl: tab.url, tabId: tab.id }, (response) => {
           resolve(response || {});
@@ -577,7 +579,7 @@ async function getUrlsFromPage() {
       });
 
       // Extract the actual media information from the response object
-      console.log("ðŸ“¦ Received from background:", data);
+      console.log("[DATA] Received from background:", data);
 
       const iframe = data.iframeSrc || null;
       const m3u8 = data.m3u8 || null;
@@ -591,7 +593,7 @@ async function getUrlsFromPage() {
       }
 
       if (m3u8 || ts) {
-        console.log("âœ… Using HLS/iframe-based streaming");
+        console.log("[OK] Using HLS/iframe-based streaming");
         // Update form fields
         elements.currentSourceUrlInput.value = iframe ? iframe : "No iframe URLs found";
         adjustTextareaRows(elements.currentSourceUrlInput, 1, 3);
@@ -601,11 +603,11 @@ async function getUrlsFromPage() {
         adjustTextareaRows(elements.currentM3u8UrlInput, 1, 3);
 
       } else if (flv) {
-        console.log("âœ… Using FLV stream");
+        console.log("[OK] Using FLV stream");
         elements.currentSourceUrlInput.value = flv;
         elements.currentM3u8UrlInput.value = "No HLS URLs found";
       } else {
-        console.log("âŒ No media URLs found");
+        console.log("[ERROR] No media URLs found");
         elements.currentSourceUrlInput.value = "No iframe or stream URLs found";
         elements.currentM3u8UrlInput.value = "No HLS URLs found";
       }
@@ -619,11 +621,11 @@ async function getUrlsFromPage() {
         await refreshScreenshot();
       }
     } catch (error) {
-      console.error("âŒ Failed to restore saved URLs:", error);
+      console.error("[ERROR] Failed to restore saved URLs:", error);
     }
 
   } catch (error) {
-    console.error("âŒ Error getting URLs:", error);
+    console.error("[ERROR] Error getting URLs:", error);
     elements.currentSourceUrlInput.value = "No Source URLs found";
     // populateSourceUrls([]); // Show "No iframe URLs found" message
 
@@ -643,7 +645,7 @@ async function getUrlsFromPage() {
     const ddlInput1 = document.getElementById("ddlInput1");
     if (ddlInput1) {
       ddlInput1.value = "";
-      console.log("ðŸ”„ DDL Index 1 cleared due to URL fetch error");
+      console.log("[SYNC] DDL Index 1 cleared due to URL fetch error");
     }
   }
 
@@ -651,10 +653,10 @@ async function getUrlsFromPage() {
   const currentPlatform = getCurrentPlatform();
   if (currentPlatform === PLATFORMS.LIVE && elements.recordStreamContainer) {
     elements.recordStreamContainer.style.display = "flex";
-    console.log("âœ… Record Stream button shown (LIVE mode)");
+    console.log("[OK] Record Stream button shown (LIVE mode)");
   } else if (elements.recordStreamContainer) {
     elements.recordStreamContainer.style.display = "none";
-    console.log("ðŸ”’ Record Stream button hidden (not LIVE mode)");
+    console.log("[LOCK] Record Stream button hidden (not LIVE mode)");
   }
 }
 
@@ -670,47 +672,18 @@ function getSelectedSourceUrl() {
 
 
 /**
- * Sync DDL Index 1 with source URLs
- */
-function syncDDLIndex1WithSourceUrls() {
-  const ddlInput1 = document.getElementById("ddlInput1");
-  if (!ddlInput1) return;
-
-  const m3u8Value = elements.currentM3u8UrlInput.value.trim();
-  const sourceValue = getSelectedSourceUrl();
-
-  const isSourceValid = sourceValue &&
-    sourceValue !== "No iframe URLs found" &&
-    sourceValue !== "No iframe or stream URLs found" &&
-    sourceValue !== "Loading..." &&
-    sourceValue !== "Error fetching URLs";
-
-  const isM3u8Valid = m3u8Value &&
-    m3u8Value !== "No HLS URLs found" &&
-    m3u8Value !== "Loading..." &&
-    m3u8Value !== "Error fetching URLs";
-
-  if (isSourceValid && isM3u8Valid) {
-    ddlInput1.value = sourceValue;
-    console.log("ðŸ”„ DDL Index 1 synced with selected source URL:", sourceValue);
-  }
-  else {
-    ddlInput1.value = "";
-    console.log("ðŸ”„ DDL Index 1 cleared (both M3U8 and Source URL required)");
-  }
-}
-
 // ============ FORM SUBMISSION ============
 
 /**
  * Submit form data to backend.
  *
  * High-level order:
- * 1. Build + validate form data.
- * 2. If recorded stream exists, verify it still matches current tab context.
- * 3. Upload recording to S3 (multipart).
- * 4. Attach only required upload fields to form payload.
- * 5. Submit final form payload.
+ * 1. Block submit if recording is still in progress.
+ * 2. Build + validate form data.
+ * 3. If recorded stream exists, verify it still matches current tab context.
+ * 4. Upload recording to S3 (multipart).
+ * 5. Attach only required upload fields to form payload.
+ * 6. Submit final form payload.
  */
 async function submitForm(screenshotBase64) {
   const submitButton = document.getElementById(ELEMENT_IDS.SEND_TO_MEDIASCAN);
@@ -721,6 +694,20 @@ async function submitForm(screenshotBase64) {
   }
 
   try {
+    // Hard stop: never allow submit while recording is still running.
+    // User must stop recording first so we submit a finalized recording only.
+    const stats = await chrome.runtime.sendMessage({ type: 'GET_STATS' });
+    console.log("Current recording stats:", stats);
+    if (stats?.recording) {
+      showError('Stop recording before submitting to Mediascan.');
+      setButtonState(submitButton, {
+        text: 'Recording in Progress',
+        color: 'red',
+        resetAfter: 1800
+      });
+      return;
+    }
+
     // Set loading state
     setButtonState(submitButton, { text: "Submitting...", color: "gray", loading: true });
 
@@ -860,7 +847,7 @@ async function submitForm(screenshotBase64) {
  * Initialize the popup
  */
 async function initializePopup() {
-  console.log("ðŸš€ Initializing popup...");
+  console.log("[INIT] Initializing popup...");
 
   try {
     // Check login and load data and setup event listeners
@@ -878,13 +865,15 @@ async function initializePopup() {
     // Setup word counters
     setupWordCounter('keywordInput', 50);
     setupWordCounter('noteInput', 50);
+    setupWordCounter('seasonInput', 50);
+    setupWordCounter('episodeInput', 50);
 
     // Check if MSE recording is active and restore button UI
     await checkRecordingState();
 
-    console.log("âœ… Popup initialized successfully");
+    console.log("[OK] Popup initialized successfully");
   } catch (error) {
-    console.error("âŒ Popup initialization failed:", error);
+    console.error("[ERROR] Popup initialization failed:", error);
     showError("Failed to initialize popup. Please refresh and try again.");
   }
 }
@@ -1076,15 +1065,12 @@ async function submitYoutubeForm(platform) {
     chrome.runtime.sendMessage({ action: "openAndCapture", platform, originalTabId: currentTabId, formData });
 
   } catch (error) {
-    console.error("âš ï¸ Network error:", error);
+    console.error("[WARN] Network error:", error);
     showError("Network error. Please try again.");
   }
 };
 
-
-
 // ============ EDIT BUTTON FUNCTIONALITY for SOURCE URL AND M3U8 URL ============
-
 
 /**
  * Setup all edit buttons for the application
@@ -1134,7 +1120,7 @@ function createEditButtonHandler(button, input, label) {
         adjustTextareaRows(input, 1, 3);
       }
 
-      console.log(`âœï¸ ${label} entered edit mode`);
+      console.log(`[EDIT] ${label} entered edit mode`);
     } else {
       // Exit edit mode
       input.setAttribute("readonly", true);
@@ -1181,7 +1167,6 @@ function setupRecordStreamListeners() {
       await handleRecordStream();
     });
   }
-
 }
 
 // ============ STARTUP ============
