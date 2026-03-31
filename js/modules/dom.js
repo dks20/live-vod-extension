@@ -99,7 +99,7 @@ export const toggleGroupDisplay = (selector, visible, required = null) => {
     if (wrapper) wrapper.style.display = visible ? "block" : "none";
 
     const input = group.querySelector("input");
-    const asterisk = group.querySelector("label span");
+    const asterisk = wrapper?.querySelector("label span");
 
     if (required !== null && input) {
         if (selector.includes('tvChannel')) {
@@ -371,7 +371,7 @@ export function updateUrlCounts(total, pending, checked, failed, callbacks = {})
             margin-bottom: 6px;
             font-size: 13px;
             font-weight: 650;
-            color: #333;
+            color: #ffffff;
         `;
         // Insert the counter box above the URL list
         if (elements.youtubeUrlList?.parentNode) {
@@ -566,7 +566,7 @@ export async function populateSimpleUrlList(urls = [], platform = "youtube") {
 
     // ---- Handle empty case ----
     if (!urls.length) {
-        box.innerHTML = `<p style="padding:8px;text-align:center;color:#777;">No URLs saved yet.</p>`;
+        box.innerHTML = `<p style="padding:8px;text-align:center;color:#666666;">No URLs saved yet.</p>`;
         updateUrlCounts(0, 0, 0, 0, urlCountCallbacks);
         return;
     }

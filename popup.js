@@ -749,7 +749,7 @@ async function submitForm(screenshotBase64) {
         return;
       }
 
-      setButtonState(submitButton, { text: "Uploading Video...", color: "orange", loading: true });
+      setButtonState(submitButton, { text: "Uploading Video...", color: "#0f766e", loading: true });
 
       try {
         // Upload happens ONLY on submit: background streams 10MB slices from page memory.

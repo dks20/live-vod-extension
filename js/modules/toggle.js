@@ -298,7 +298,7 @@ export function setupLiveVodListener(displayUi) {
         } else {
             // ---- VOD mode ----
             liveVodLabel.textContent = 'VOD';
-            liveVodLabel.style.color = '#333';
+            liveVodLabel.style.color = '#ffffff';
 
             setCurrentPlatform('vod');
             displayUi?.('vod', '');

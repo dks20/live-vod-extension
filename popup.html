@@ -10,19 +10,20 @@
 
 <body>
   <div class="container"
-    style="width: 100%; padding: 12px; background: rgba(255, 255, 255, 0.45); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border-radius: 12px; box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1); border: 1px solid rgba(255, 255, 255, 0.8);">
+    style="position: relative; width: 100%; padding: 12px; background-color: rgb(20, 37, 74); border-radius: 12px; box-shadow: 0 4px 30px rgba(0, 0, 0, 0.3); border: 1px solid rgba(255, 255, 255, 0.2);">
 
-    <!-- Header -->
     <div
-      style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; border-radius: 10px; background-color: #f7f8f9; padding: 10px; border-bottom: 1px solid #e9ecef; margin-bottom: 10px;">
-      <div style="display: flex; align-items: center;">
-        <img src="icons/ipHouseLogo.png" height="20" width="90" />
-        <div style="color: #0d244b; margin-left: 10px; font-size: 1.1rem; font-weight: bold; margin-top: 4px;">
-          MediaScan
+      style="position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; border-radius: 10px;  padding: 5px; border: 1px solid #efc774; border-bottom: 2px solid #f0b33e; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); margin-bottom: 10px;">
+      <div
+        style="display: flex; align-items: center; background: #ffffff; border: 1px solid rgba(13, 36, 75, 0.12); border-radius: 8px; padding: 6px 4px;">
+        <img src="icons/ipHouseLogo.png" height="20" width="90" style="margin-bottom: 3px;"/>
+        <div
+          style="color: #0d244b; margin-left: 10px; font-size: 1.1rem; font-weight: 700; margin-top: 3px; letter-spacing: 0.01em;">
+          MediaScan Chrome Extension
         </div>
       </div>
-      <div id="liveVodContainer" style="display: flex; align-items: center; gap: 6px;">
-        <label id="liveVodLabel" style="font-size: 14px; font-weight: bold; color: #333;">VOD</label>
+      <div id="liveVodContainer" style="display: flex; align-items: center; gap: 6px; padding-right: 8px;">
+        <label id="liveVodLabel" style="font-size: 14px; font-weight: 800; color: #ffffff;">VOD</label>
         <label class="switch">
           <input type="checkbox" id="liveVodToggle">
           <span class="slider"></span>
@@ -42,7 +43,7 @@
       <div id="loading-div"></div>
     </div>
     <!-- PART 1: Error, Loading & URLs (can be hidden) -->
-    <div id="part1" style="display: none;">
+    <div id="part1" style="position: relative; z-index: 1; display: none;">
 
       <!-- Get URLs Button -->
       <div
@@ -60,48 +61,38 @@
             <span class="rec-text">REC</span>
           </button>
         </div>
-
-        <!-- Record Stream Button with Duration Input (hidden by default) -->
-        <!-- <div id="recordStreamContainer" style="display: none; align-items: center; gap: 6px;">
-          <button id="recordStreamBtn" class="btn btn-secondary">Record Stream</button>
-          <input type="number" id="streamDurationInput" min="10" max="60" value="20"
-            style="width: 50px; padding: 4px; border: 1px solid #ccc; border-radius: 4px; text-align: center;" />
-          <span style="font-size: 12px; color: #666;">sec</span>
-        </div> -->
       </div>
 
       <!-- Infringing URL -->
       <div id="infringingUrlContainer" class="input-group text-field"
         style="display: none; margin-top: 14px; position: relative;">
+        <label for="currentInfringingUrlInput" class="user-label" style="font-size: 0.9rem; font-weight: bold;">Linking
+          URL<span style="color: red; margin-left: 2px;">*</span></label>
         <input type="text" id="currentInfringingUrlInput" class="input" value="Loading..." readonly
           style="width: 100%;">
-        <label for="currentInfringingUrlInput" class="user-label"
-          style="font-size: 0.9rem; font-weight: bold; top: -10px;">Linking URL<span
-            style="color: red; margin-left: 2px;">*</span></label>
       </div>
 
       <!-- Source URL -->
       <div id="sourceUrlContainer" class="input-group text-field" style="display: none; margin-top: 22px;">
+        <label for="currentSourceUrlInput" class="user-label" style="font-size: 0.9rem; font-weight: bold;">Host
+          URL<span style="color: red; margin-left: 2px;">*</span></label>
         <div style="display: flex; align-items: center;">
           <div style="flex: 1; position: relative; display: flex; align-items: center;">
             <textarea id="currentSourceUrlInput" class="input" rows="1" wrap="off" readonly
-              style="width: 100%; padding-right: 30px; resize: vertical; white-space: nowrap; overflow-x: auto; height: auto; min-height: 30px; line-height: 1.5; padding-top: 12px;">Loading...</textarea>
-            <label for="currentSourceUrlInput" class="user-label"
-              style="font-size: 0.9rem; font-weight: bold; top: -10px;">Host URL<span
-                style="color: red; margin-left: 2px;">*</span></label>
+              style="width: 100%; padding-right: 30px; resize: vertical; white-space: nowrap; overflow-x: auto; height: auto; min-height: 30px; line-height: 1; padding-top: 12px;">Loading...</textarea>
+
             <span id="addSourceUrlBtn" title="Add multiple URLs"
               style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%); cursor: pointer; font-weight: bold; font-size: 22px; color: #0d244b; user-select: none; z-index: 10;">+</span>
           </div>
-          <!-- <input type="text" id="currentSourceUrlInputSingle" style="flex: 1; padding: 6px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; background: #f9f9f9; display: none;" readonly> -->
           <button id="editSourceUrlBtn" class="btn btn-sm btn-secondary"
-            style="margin-left: 8px; padding: 6px 10px; font-size: 13px; display:none; background: #0d244b; color: #fff; transition: all 0.2s ease; border-radius: 6px;">Edit</button>
+            style="margin-left: 8px; padding: 6px 10px; font-size: 13px; display:none; background: #ff9728; color: #fff; transition: all 0.2s ease; border-radius: 6px;">Edit</button>
         </div>
         <div id="extraSourceUrlContainer" style="display: none; margin-top: 6px; align-items: flex-start; gap: 8px;">
           <textarea id="extraSourceUrlsInput" class="input" rows="5" wrap="off"
             placeholder="Paste multiple source URLs here (one per line)..."
             style="flex: 1; resize: vertical; white-space: nowrap; overflow-x: auto; font-family: inherit; height: auto;"></textarea>
           <div id="urlCounter"
-            style="font-size: 18px; font-weight: bold; color: #0d244b; padding-top: 8px; white-space: nowrap; min-width: 20px; text-align: center;">
+            style="font-size: 18px; font-weight: bold; color: #ff9728; padding-top: 8px; white-space: nowrap; min-width: 20px; text-align: center;">
             0</div>
         </div>
       </div>
@@ -109,31 +100,28 @@
       <!-- M3U8 URL -->
       <div id="m3u8UrlContainer" class="input-group text-field"
         style="display: none; margin-top: 22px; margin-bottom: 8px;">
+        <label for="currentM3u8UrlInput" class="user-label" style="font-size: 0.9rem; font-weight: bold;">CDN / M3u8
+          URL</label>
         <div style="display: flex; align-items: center; position: relative;">
           <textarea id="currentM3u8UrlInput" class="input" rows="1" wrap="off" readonly
-            style="flex: 1; resize: vertical; white-space: nowrap; overflow-x: auto; height: auto; min-height: 30px; line-height: 1.5; padding-top: 12px;">Loading...</textarea>
-          <label for="currentM3u8UrlInput" class="user-label"
-            style="font-size: 0.9rem; font-weight: bold; top: -10px;">CDN / M3u8
-            URL</label>
+            style="flex: 1; resize: vertical; white-space: nowrap; overflow-x: auto; height: auto; min-height: 30px; line-height: 1; padding-top: 12px;">Loading...</textarea>
           <button id="editM3u8UrlBtn" class="btn btn-sm btn-secondary"
-            style="margin-left: 8px;  padding: 6px 10px; font-size: 13px; display:none; background: #0d244b; color: #fff; transition: all 0.2s ease; border-radius: 6px;">Edit</button>
+            style="margin-left: 8px;  padding: 6px 10px; font-size: 13px; display:none; background: #ff9728; color: #fff; transition: all 0.2s ease; border-radius: 6px;">Edit</button>
         </div>
       </div>
     </div>
 
     <!-- line -->
-    <div class="line" style=" height: 1px;  width: 100%; background-color: #0d244b;"></div>
+    <div class="line" style=" height: 1px;  width: 100%; background-color: rgba(255,255,255,0.2);"></div>
 
     <!-- PART 2: Dropdowns, Text Fields, Screenshot & Save -->
-    <div id="part2" style="display: none; margin-top: 0px;">
+    <div id="part2" style="position: relative; z-index: 1; display: none; margin-top: 0px;">
       <!-- Buttons Top Right -->
       <div style="display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 10px; margin-top: 2px;">
-        <button id="markDefaultBtn"
-          style="display:none; background:#2b7c38; color:white; padding:1px 8px; border:none; border-radius:4px; cursor:pointer; font-size:0.85rem; opacity:1; font-weight: 600;">
+        <button id="markDefaultBtn" class="default-action-btn default-action-btn--success" style="display:none;">
           ✅ Mark Default
         </button>
-        <button id="deleteDefaultBtn"
-          style="display:none; background:#80020d; color:white; padding:1px 8px; border:none; border-radius:4px; cursor:pointer; font-size:0.85rem; opacity:1; font-weight: 600">
+        <button id="deleteDefaultBtn" class="default-action-btn default-action-btn--danger" style="display:none;">
           ❌ Delete Default
         </button>
       </div>
@@ -142,13 +130,12 @@
       <div class="dropdown-grid" id="dropdown-grid">
         <!-- Client -->
         <div class="input-group">
+          <label class="user-label">Client<span style="color: red; margin-left: 2px;">*</span></label>
           <div class="dropdown-container" data-dropdown="client">
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
-            <label class="user-label">Select Client<span style="color: red; margin-left: 2px;">*</span></label>
             <div class="dropdown-caret"></div>
             <div class="dropdown-content">
-              <div class="search-container"><input type="text" class="search-box" placeholder="Search clients...">
-              </div>
+              <div class="search-container"><input type="text" class="search-box" placeholder="Search clients..."></div>
               <div class="dropdown-items"></div>
             </div>
           </div>
@@ -156,13 +143,12 @@
 
         <!-- Asset -->
         <div class="input-group">
+          <label class="user-label">Asset<span style="color: red; margin-left: 2px;">*</span></label>
           <div class="dropdown-container" data-dropdown="asset">
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
-            <label class="user-label">Select Asset<span style="color: red; margin-left: 2px;">*</span></label>
             <div class="dropdown-caret"></div>
             <div class="dropdown-content">
-              <div class="search-container"><input type="text" class="search-box" placeholder="Search assets...">
-              </div>
+              <div class="search-container"><input type="text" class="search-box" placeholder="Search assets..."></div>
               <div class="dropdown-items"></div>
             </div>
           </div>
@@ -170,9 +156,9 @@
 
         <!-- Country -->
         <div class="input-group">
+          <label class="user-label">Country<span style="color: red; margin-left: 2px;">*</span></label>
           <div class="dropdown-container" data-dropdown="country">
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
-            <label class="user-label">Select Country<span style="color: red; margin-left: 2px;">*</span></label>
             <div class="dropdown-caret"></div>
             <span class="dropdown-clear-btn" style="display:none;">&times;</span>
             <div class="dropdown-content">
@@ -183,25 +169,15 @@
           </div>
         </div>
 
-        <!-- Search Engine (Fixed)
-        <div class="input-group">
-          <input required type="text" class="input" value="Website" readonly
-            style="background-color: #DEDFE4; color: #000000; cursor:not-allowed;   font-size: 1rem;"
-            data-selected-id="1">
-          <label class="user-label" style=" color: #28a745; font-size: 0.77rem;">Search Engine<span
-              style="color: red; margin-left: 2px;">*</span></label>
-        </div> -->
-
         <!-- Search Engine -->
         <div class="input-group">
+          <label class="user-label">Search Engine<span style="color: red; margin-left: 2px;">*</span></label>
           <div class="dropdown-container" data-dropdown="searchEngine">
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
-            <label class="user-label">Select Search Engine<span style="color: red; margin-left: 2px;">*</span></label>
             <div class="dropdown-caret"></div>
             <span class="dropdown-clear-btn" style="display:none;">&times;</span>
             <div class="dropdown-content">
-              <div class="search-container"><input type="text" class="search-box" placeholder="Search engines...">
-              </div>
+              <div class="search-container"><input type="text" class="search-box" placeholder="Search engines..."></div>
               <div class="dropdown-items"></div>
             </div>
           </div>
@@ -209,10 +185,9 @@
 
         <!-- Infringement Type -->
         <div class="input-group">
+          <label class="user-label">Infringement Type<span style="color: red; margin-left: 2px;">*</span></label>
           <div class="dropdown-container" data-dropdown="infringement">
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
-            <label class="user-label">Select Infringement Type<span
-                style="color: red; margin-left: 2px;">*</span></label>
             <div class="dropdown-caret"></div>
             <span class="dropdown-clear-btn" style="display:none;">&times;</span>
             <div class="dropdown-content">
@@ -225,9 +200,9 @@
 
         <!-- Audio Language -->
         <div class="input-group">
+          <label class="user-label">Audio Language<span style="color: red; margin-left: 2px;">*</span></label>
           <div class="dropdown-container" data-dropdown="audioLanguage">
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
-            <label class="user-label">Select Audio Language<span style="color: red; margin-left: 2px;">*</span></label>
             <div class="dropdown-caret"></div>
             <span class="dropdown-clear-btn" style="display:none;">&times;</span>
             <div class="dropdown-content">
@@ -240,14 +215,13 @@
 
         <!-- Client Share -->
         <div class="input-group">
+          <label class="user-label">Client Share<span style="color: red; margin-left: 2px;">*</span></label>
           <div class="dropdown-container" data-dropdown="clientShare">
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
-            <label class="user-label">Client Share<span style="color: red; margin-left: 2px;">*</span></label>
             <div class="dropdown-caret"></div>
             <span class="dropdown-clear-btn" style="display:none;">&times;</span>
             <div class="dropdown-content">
-              <div class="search-container"><input type="text" class="search-box" placeholder="Search Yes/No...">
-              </div>
+              <div class="search-container"><input type="text" class="search-box" placeholder="Search Yes/No..."></div>
               <div class="dropdown-items"></div>
             </div>
           </div>
@@ -255,9 +229,9 @@
 
         <!-- TV Channel -->
         <div class="input-group">
+          <label class="user-label">TV Channel Name<span style="color: red; margin-left: 2px;">*</span></label>
           <div class="dropdown-container" data-dropdown="tvChannel">
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
-            <label class="user-label">TV Channel Name<span style="color: red; margin-left: 2px;">*</span></label>
             <div class="dropdown-caret"></div>
             <span class="dropdown-clear-btn" style="display:none;">&times;</span>
             <div class="dropdown-content">
@@ -270,15 +244,14 @@
 
         <!-- Quality of Print -->
         <div class="input-group" style="display: none;">
+          <label class="user-label">Print Quality<span style="color: red; margin-left: 2px;">*</span></label>
           <div class="dropdown-container" data-dropdown="qualityOfPrint">
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
-            <label class="user-label">Select Print Quality<span style="color: red; margin-left: 2px;">*</span></label>
             <div class="dropdown-caret"></div>
             <span class="dropdown-clear-btn" style="display:none;">&times;</span>
             <div class="dropdown-content">
               <div class="search-container"><input type="text" class="search-box"
-                  placeholder="Search quality of print...">
-              </div>
+                  placeholder="Search quality of print..."></div>
               <div class="dropdown-items"></div>
             </div>
           </div>
@@ -286,24 +259,23 @@
 
         <!-- Subtitle language -->
         <div class="input-group" style="display: none;">
+          <label class="user-label">Subtitle Language</label>
           <div class="dropdown-container" data-dropdown="subtitleLanguage">
             <input type="text" class="input dropdown-input" autocomplete="off" readonly>
-            <label class="user-label">Select Subtitle Language</label>
             <div class="dropdown-caret"></div>
             <span class="dropdown-clear-btn" style="display:none;">&times;</span>
             <div class="dropdown-content">
               <div class="search-container"><input type="text" class="search-box"
-                  placeholder="Search subtitle language...">
-              </div>
+                  placeholder="Search subtitle language..."></div>
               <div class="dropdown-items"></div>
             </div>
           </div>
         </div>
 
         <div class="input-group">
+          <label class="user-label">Website Language</label>
           <div class="dropdown-container" data-dropdown="websiteLanguage">
             <input type="text" class="input dropdown-input" autocomplete="off" readonly>
-            <label class="user-label">Select Website Language</label>
             <div class="dropdown-caret"></div>
             <span class="dropdown-clear-btn" style="display:none;">&times;</span>
             <div class="dropdown-content">
@@ -315,16 +287,12 @@
         </div>
       </div>
 
-      <!-- </div> -->
-
       <!-- Chips Container for Mandatory Dropdowns -->
       <div id="mandatory-chips-container" class="selected-chips-container"></div>
 
       <!-- Non Mandatory Section -->
-      <div id="non-mandatory-section" style="display: none; margin-top: 15px;">
-        <h3
-          style="font-size: 1rem; color: #0d244b; border-bottom: 2px solid #e9ecef; padding-bottom: 5px; margin-bottom: 10px;">
-          Non Mandatory</h3>
+      <div id="non-mandatory-section" style="display: none; margin-top:5px;">
+        <h3 class="section-heading">Non Mandatory</h3>
         <div class="dropdown-grid" id="non-mandatory-grid">
           <!-- Non-mandatory dropdowns will be moved here dynamically -->
         </div>
@@ -337,51 +305,53 @@
 
       <!-- Text Fields -->
 
-      <div class="input-group text-field" style="margin-top: 12px; position: relative;">
-        <textarea id="keywordInput" class="input text-input" rows="1"></textarea>
+      <div class="input-group text-field" style="margin-top: 12px;">
         <label class="user-label">Keyword <span style="color: red; margin-right: 4px;">*</span><span
             class="word-limit">(0 / 50 words)</span></label>
-        <button id="keywordDefaultBtn"
-          style="position: absolute; top: 1px; right: 1px; background: #2b7c38; color: white; padding: 3px 8px; border: none; border-radius: 0 10px 0 6px; cursor: pointer; font-size: 0.7rem; font-weight: 600; display: none; z-index: 10;">
-          ✅ Mark Default
-        </button>
+        <div style="position: relative;">
+          <textarea id="keywordInput" class="input text-input" rows="1"></textarea>
+          <button id="keywordDefaultBtn"
+            style="position: absolute; top: 1px; right: 1px; background: #2b7c38; color: white; padding: 3px 8px; border: none; border-radius: 0 6px 0 6px; cursor: pointer; font-size: 0.7rem; font-weight: 600; display: none; z-index: 10;">
+            ✅ Mark Default
+          </button>
+        </div>
       </div>
 
       <div style="display: flex; flex-wrap: wrap; gap: 12px;">
         <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
-          <textarea id="seasonInput" class="input text-input" rows="1"></textarea>
           <label class="user-label">Season <span class="word-limit">(0 / 50 words)</span></label>
+          <textarea id="seasonInput" class="input text-input" rows="1"></textarea>
         </div>
 
         <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
-          <textarea id="episodeInput" class="input text-input" rows="1"></textarea>
           <label class="user-label">Episode <span class="word-limit">(0 / 50 words)</span></label>
+          <textarea id="episodeInput" class="input text-input" rows="1"></textarea>
         </div>
       </div>
 
       <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
-        <textarea id="noteInput" class="input text-input" rows="1"></textarea>
         <label class="user-label">Note <span class="word-limit">(0 / 50 words)</span></label>
+        <textarea id="noteInput" class="input text-input" rows="1"></textarea>
       </div>
 
       <div class="input-group text-field" style="margin-top: 18px; position: relative;">
-        <input id="ddlInput1" class="input text-input" />
         <label for="ddlInput1" class="user-label">DDL Index 1</label>
+        <input id="ddlInput1" class="input text-input" />
         <button id="ddlDomainBtn"
-          style="position: absolute; top: 1px; right: 1px; background: #0a4b9c; color: white; padding: 3px 8px; border: none; border-radius: 0 10px 0 6px; cursor: pointer; font-size: 0.7rem; font-weight: 600; display: none; z-index: 10;">
+          style="position: absolute; top: 1px; right: 1px; background: #0a4b9c; color: white; padding: 3px 8px; border: none; border-radius: 0 6px 0 6px; cursor: pointer; font-size: 0.7rem; font-weight: 600; display: none; z-index: 10;">
           🌐 Extract Domain
         </button>
       </div>
 
       <div style="display: flex; flex-wrap: wrap; gap: 12px;">
         <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
-          <input id="ddlInput2" class="input text-input" type="url" />
           <label class="user-label">DDL Index 2</label>
+          <input id="ddlInput2" class="input text-input" type="url" />
         </div>
 
         <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
-          <input id="ddlInput3" class="input text-input" type="url" />
           <label class="user-label">DDL Index 3</label>
+          <input id="ddlInput3" class="input text-input" type="url" />
         </div>
       </div>
 
@@ -407,18 +377,16 @@
 
 
       <!-- Screenshot -->
-      <!-- <h3 style="margin-top:20px;">Current Tab Screenshot</h3>
-      <img id="screenshotPreview" style="max-width:100%; display:none;" /> -->
       <div id="screenshotSection" style="margin-top: 10px; width: 100%;">
-        <h3>Current Tab Screenshot</h3>
+        <h3 style="color: #ffffff;">Current Tab Screenshot</h3>
         <img id="screenshotPreview" style="margin-top: 5px; max-width:100%; display:none;" />
       </div>
 
       <div id="videoPreviewContainer" style="display:none; margin-top:12px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-          <h3 style="margin:0;">Recorded Video</h3>
+          <h3 style="margin:0;color: #ffffff;">Recorded Video</h3>
           <button id="closePreviewBtn" type="button" class="btn btn-sm btn-secondary"
-            style="padding:4px 8px;">Close</button>
+            style="padding:4px 8px; background: red;">Close</button>
         </div>
         <video id="previewVideo" controls
           style="width:100%; max-height:280px; background:#000; border-radius:6px;"></video>
@@ -432,7 +400,6 @@
 
   </div>
 
-  <!-- Main application - ES6 Modules -->
   <script type="module" src="popup.js"></script>
 </body>
 

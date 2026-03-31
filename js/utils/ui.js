@@ -136,9 +136,16 @@ export function setButtonState(button, { text, color, loading = false, shake = f
     button.dataset.originalText = originalText;
   }
 
+  // Preserve original computed colors so reset returns to each button's own theme.
+  if (!button.dataset.originalBgColor || !button.dataset.originalTextColor) {
+    const computedStyle = window.getComputedStyle(button);
+    button.dataset.originalBgColor = computedStyle.backgroundColor;
+    button.dataset.originalTextColor = computedStyle.color;
+  }
+
   // Apply button state
   button.disabled = loading;
-  button.style.backgroundColor = color;
+  button.style.background = color;
   button.textContent = loading ? `${text} ⏳` : text;
 
   // Handle shake animation
@@ -151,7 +158,8 @@ export function setButtonState(button, { text, color, loading = false, shake = f
   // Auto-reset after specified time
   if (resetAfter > 0) {
     setTimeout(() => {
-      button.style.backgroundColor = "#13356e"; // Default button color
+      button.style.background = button.dataset.originalBgColor || "";
+      button.style.color = button.dataset.originalTextColor || "";
       button.textContent = originalText;
       button.disabled = false;
       button.classList.remove("shake");

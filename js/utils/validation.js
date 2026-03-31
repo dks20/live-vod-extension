@@ -187,8 +187,11 @@ export function truncateTextToWordLimit(text, maxWords) {
  */
 export function setupWordCounterForInput(inputId, maxWords) {
   const input = document.getElementById(inputId);
-  const label = input?.nextElementSibling;
-  const wordLimitSpan = label?.querySelector('.word-limit');
+  const fieldGroup = input?.closest('.text-field');
+  const wordLimitSpan =
+    fieldGroup?.querySelector('.user-label .word-limit') ||
+    input?.nextElementSibling?.querySelector?.('.word-limit') ||
+    input?.previousElementSibling?.querySelector?.('.word-limit');
 
   if (!input || !wordLimitSpan) {
     console.warn(`Word counter setup failed: Elements not found for input ID "${inputId}"`);

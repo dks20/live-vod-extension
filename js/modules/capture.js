@@ -300,7 +300,7 @@ export async function handleRecordStream() {
         btn.disabled = true;
         btn.classList.remove('recording');
         btn.innerHTML = '<span class="rec-dot" style="width: 10px; height: 10px; background-color: #888; border-radius: 50%; display: inline-block;"></span><span class="rec-text">Wait...</span>';
-    setRecordingInfo(auto ? `Auto-stopped at ${MAX_VIDEO_DURATION}s — saving...` : 'Saving...', '');
+        setRecordingInfo(auto ? `Auto-stopped at ${MAX_VIDEO_DURATION}s — saving...` : 'Saving...', '');
 
         try {
             console.log('[MSE] STOP_CAPTURE requested from popup');
