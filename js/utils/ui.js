@@ -158,8 +158,8 @@ export function setButtonState(button, { text, color, loading = false, shake = f
   // Auto-reset after specified time
   if (resetAfter > 0) {
     setTimeout(() => {
-      button.style.background = button.dataset.originalBgColor || "";
-      button.style.color = button.dataset.originalTextColor || "";
+      button.style.background = "";
+      button.style.color = "";
       button.textContent = originalText;
       button.disabled = false;
       button.classList.remove("shake");

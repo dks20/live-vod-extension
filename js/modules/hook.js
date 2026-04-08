@@ -25,6 +25,7 @@
         'video/webm;codecs=vp8,opus',
         'video/webm'
     ];
+
     for (const m of MIME_CANDIDATES) {
         if (MediaRecorder.isTypeSupported(m)) { mimeType = m; break; }
     }
@@ -112,6 +113,10 @@
         const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
         const filename = 'recording_' + Date.now() + '.' + ext;
 
+        // Free the raw chunks array immediately — the Blob already holds the data.
+        // This halves peak memory usage at stop-time (chunks + blob → blob only).
+        chunks = [];
+
         // Keep the finalized blob in page memory. Large recordings are uploaded
         // in slices from background to avoid Chrome runtime message size limits.
         lastRecordingBlob = blob;
@@ -131,11 +136,11 @@
             size: blob.size,
             mimeType,
             duration: Math.round(dur),
-            chunkCount: chunks.length
+            chunkCount: blob.size  // chunks[] already freed; size is the meaningful metric
         };
         timingsMs.totalExtractMs = Math.round(performance.now() - extractStart);
         console.log(
-            `[MSE][HOOK] finalized duration=${Math.round(dur)}s size=${blob.size}B chunks=${chunks.length} total=${timingsMs.totalExtractMs}ms`
+            `[MSE][HOOK] finalized duration=${Math.round(dur)}s size=${blob.size}B total=${timingsMs.totalExtractMs}ms`
         );
 
         return {

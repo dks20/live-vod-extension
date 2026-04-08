@@ -17,7 +17,11 @@ export let currentPlatform = "vod"  //default page
 export let istoggled = false; // Toggle state for reporting one/all URLs
 export let userId = null;  // Current user ID from login
 export let capturedScreenshotBase64 = null; // Base64 encoded screenshot captured from content script
-export let capturedVideo = null; // Recorded video + minimal tab context
+
+// ── Multi-stream video registry ──────────────────────────────────────────────
+// Each entry:  tabId → { tabId, tabUrl, tabTitle, filename, mimeType, size,
+//                        duration, recordingMode, platform }
+const _capturedVideos = new Map();
 export const API_ENDPOINT = '172.168.1.64';
 export const CHUNK_SIZE = 10 * 1024 * 1024; // 10 MB
 export const MAX_VIDEO_DURATION = 480; // seconds
@@ -33,8 +37,29 @@ export const setUserId = (id) => { userId = id; };
 export const getUserId = () => userId;
 export const setCapturedScreenshot = (val) => { capturedScreenshotBase64 = val; };
 export const getScreenshot = () => capturedScreenshotBase64;
-export const setCapturedVideo = (val) => { capturedVideo = val; };
-export const getCapturedVideo = () => capturedVideo;
+/**
+ * Set (or clear) the captured video for a specific tab.
+ * Pass null as value to remove the entry.
+ */
+export const setCapturedVideo = (tabId, val) => {
+    if (val === null || val === undefined) {
+        _capturedVideos.delete(tabId);
+    } else {
+        _capturedVideos.set(tabId, { ...val, tabId });
+    }
+};
+
+/** Get the captured video for a specific tab (or null if not found). */
+export const getCapturedVideo = (tabId) => _capturedVideos.get(tabId) ?? null;
+
+/** Return all captured videos as an array (in insertion order). */
+export const getAllCapturedVideos = () => [..._capturedVideos.values()];
+
+/** Clear all captured video entries (e.g. after successful batch submit). */
+export const clearAllCapturedVideos = () => _capturedVideos.clear();
+
+/** How many streams currently have a captured video ready. */
+export const getCapturedVideoCount = () => _capturedVideos.size;
 export const indentifyCurrentPage = (p) => {
     if (p.includes("youtube.com")) {
         return PLATFORMS.YOUTUBE;

@@ -179,16 +179,18 @@ export async function updateKeywordButtonVisibility() {
     const keywordDefault = await loadKeywordDefault();
 
     if (keywordDefault) {
-        keywordBtn.textContent = "❌ Delete Default";
-        keywordBtn.style.background = "#ac0011";
+        keywordBtn.innerHTML = "🔄 Reset Default";
+        keywordBtn.style.background = "#0a4b9c";
+        keywordBtn.style.color = "#ffffff";
         keywordBtn.style.display = "inline-block";
-        console.log("📋 Keyword default exists - showing delete button");
+        console.log("📋 Keyword default exists - showing reset button");
         return;
     }
 
     const hasKeyword = keywordInput.value.trim().length > 0;
-    keywordBtn.textContent = "✅ Mark Default";
-    keywordBtn.style.background = "#17672a";
+    keywordBtn.innerHTML = "✅ Mark Default";
+    keywordBtn.style.background = "#ff9728";
+    keywordBtn.style.color = "#ffffff";
     keywordBtn.style.display = hasKeyword ? "inline-block" : "none";
     console.log(`📋 Keyword content: ${hasKeyword ? 'present' : 'empty'} - ${hasKeyword ? 'showing' : 'hiding'} mark button`);
 }

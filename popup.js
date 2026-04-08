@@ -12,7 +12,7 @@
 
 // ============ ES6 MODULE IMPORTS ============
 import { checkLoginStatus, fetchDropdownData, submitDiscoveryData, validateURLs } from './api.js';
-import { ELEMENT_IDS, PLATFORMS, userId, UI_MESSAGES, ERROR_MESSAGES, MAX_VIDEO_DURATION } from './js/config.js';
+import { ELEMENT_IDS, PLATFORMS, userId, UI_MESSAGES, ERROR_MESSAGES } from './js/config.js';
 import {
   displayErrorMessage as showError,
   displaySuccessMessage as showSuccess,
@@ -36,9 +36,10 @@ import {
   autoSelectWebsiteLanguage,
   refreshAllDropdownStyles,
   clearLanguageSelections,
-  clearAllLanguageChips
+  clearAllLanguageChips,
+  restoreAudioLanguageDefault
 } from './js/modules/dropdowns.js';
-import { getSystemTimeUTC, captureScreenshotWithRetry, refreshScreenshot, clearScreenshot, handleRecordStream, checkRecordingState, clearRecordingInfo } from './js/modules/capture.js';
+import { getSystemTimeUTC, captureScreenshotWithRetry, refreshScreenshot, clearScreenshot, addSession, handleRecordForSession, checkAllSessionStates, uploadCurrentSession, updateSessionPanelVisibility, setSessionPreview } from './js/modules/capture.js';
 
 // Import state helpers from config
 import {
@@ -47,7 +48,7 @@ import {
   isSocialPlatform, isSportsPlatform,
   isToggled, setToggled,
   getScreenshot, setCapturedScreenshot,
-  getCapturedVideo, setCapturedVideo,
+  getCapturedVideo, setCapturedVideo, getAllCapturedVideos,
   indentifyCurrentPage
 } from './js/config.js';
 import {
@@ -120,10 +121,11 @@ function determineTransitionType(detectedIsSocial, currentIsSocial, detectedPlat
 /**
  * Applies common UI reset when we switch to a different platform.
  */
-function switchPlatformContext(platform, url) {
+async function switchPlatformContext(platform, url) {
   setCurrentPlatform(platform, 'handleTabChange:switchContext');
   clearScreenshot();
   clearAllLanguageChips();
+  await restoreAudioLanguageDefault(); // re-apply saved default after clear
   displayUi(platform, url);
 }
 
@@ -175,6 +177,7 @@ function resetSportsViewForNewTab(url) {
 async function refreshSocialListForPlatform(platform, resetToggle = true) {
   clearScreenshot();
   clearAllLanguageChips();
+  await restoreAudioLanguageDefault(); // re-apply saved default after clear
 
   if (resetToggle) {
     resetToggleToBatchMode({
@@ -194,7 +197,7 @@ async function applyTabTransition({ transitionType, detectedPlatform, currentPla
   switch (transitionType) {
     case 'SOCIAL_SPORTS_TYPE_SWITCH': {
       console.log(`Platform TYPE changed: ${currentPlatform} to ${detectedPlatform}`);
-      switchPlatformContext(detectedPlatform, url);
+      await switchPlatformContext(detectedPlatform, url);
       if (detectedIsSocial) {
         await loadSocialJobsAndToggle(url, detectedPlatform);
       } else {
@@ -205,7 +208,7 @@ async function applyTabTransition({ transitionType, detectedPlatform, currentPla
 
     case 'SOCIAL_PLATFORM_SWITCH': {
       console.log(`Social platform changed: ${currentPlatform} to ${detectedPlatform}`);
-      switchPlatformContext(detectedPlatform, url);
+      await switchPlatformContext(detectedPlatform, url);
       await loadSocialJobsAndToggle(url, detectedPlatform, true);
       return;
     }
@@ -218,6 +221,7 @@ async function applyTabTransition({ transitionType, detectedPlatform, currentPla
       }
       clearScreenshot();
       clearAllLanguageChips();
+      await restoreAudioLanguageDefault(); // re-apply saved default after clear
       resetSportsViewForNewTab(url);
       return;
     }
@@ -278,9 +282,13 @@ async function handleTabChange(tabId, url) {
       url
     });
 
-    await checkRecordingState();
+    // Re-render active stream sessions for the new platform
+    await checkAllSessionStates();
+    updateSessionPanelVisibility();
+
     refreshAllDropdownStyles();
-    console.log('Side panel UI refreshed for new tab');
+    console.log(`[MSE] Panel shown, platform: ${getCurrentPlatform()}`);
+
   } catch (error) {
     console.error('Error refreshing side panel:', error);
     showError('Failed to refresh panel. Please try again.');
@@ -301,7 +309,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse({ received: true });
   }
   if (message.type === 'VIDEO_PREVIEW_READY') {
-    showVideoPreview(message.previewUrl);
+    const tabId = sender.tab?.id;
+    if (tabId) {
+      setSessionPreview(tabId, message.previewUrl);
+    } else {
+      showVideoPreview(message.previewUrl); // fallback if tabId unavailable
+    }
+    sendResponse({ received: true });
+  }
+  if (message.type === 'AUTOMATION_BLOCKED') {
+    // Background refused to start automation because a stream is recording.
+    showError('⏹ ' + (message.reason || 'Stop all stream recordings before running automation.'));
     sendResponse({ received: true });
   }
   return true;
@@ -615,49 +633,26 @@ async function getUrlsFromPage() {
       // Sync DDL Index 1 with updated URLs
       syncDDLIndex1WithSourceUrls();
 
+      // Capture screenshot if URLs have changed
       if (sourceUrlValue !== elements.currentSourceUrlInput.value
         || m3u8UrlValue !== elements.currentM3u8UrlInput.value) {
-        // Capture screenshot
         await refreshScreenshot();
       }
     } catch (error) {
-      console.error("[ERROR] Failed to restore saved URLs:", error);
+      console.error("[MSE] Failed to restore saved URLs:", error);
     }
-
   } catch (error) {
-    console.error("[ERROR] Error getting URLs:", error);
-    elements.currentSourceUrlInput.value = "No Source URLs found";
-    // populateSourceUrls([]); // Show "No iframe URLs found" message
-
-    // const currentM3u8UrlInput = document.getElementById('currentM3u8UrlInput');
-    if (elements.currentM3u8UrlInput) { elements.currentM3u8UrlInput.value = "Error fetching URLs"; }
-
-    // const websiteLanguage = document.getElementById('websiteLanguage');
+    console.error("[MSE] Error getting URLs:", error);
+    if (elements.currentSourceUrlInput) elements.currentSourceUrlInput.value = "No Source URLs found";
+    if (elements.currentM3u8UrlInput) elements.currentM3u8UrlInput.value = "Error fetching URLs";
     if (elements.websiteLanguage) elements.websiteLanguage.value = "Unknown";
-
-    // const infringingUrlContainer = document.getElementById('infringingUrlContainer');
     if (elements.infringingUrlContainer) elements.infringingUrlContainer.style.display = "block";
-
-    // const currentInfringingUrlInput = document.getElementById('currentInfringingUrlInput');
     if (elements.currentInfringingUrlInput) elements.currentInfringingUrlInput.value = "Unable to fetch";
-
-    // Clear DDL Index 1 on error
-    const ddlInput1 = document.getElementById("ddlInput1");
-    if (ddlInput1) {
-      ddlInput1.value = "";
-      console.log("[SYNC] DDL Index 1 cleared due to URL fetch error");
-    }
   }
 
-  // Show Record Stream button only if in LIVE mode
-  const currentPlatform = getCurrentPlatform();
-  if (currentPlatform === PLATFORMS.LIVE && elements.recordStreamContainer) {
-    elements.recordStreamContainer.style.display = "flex";
-    console.log("[OK] Record Stream button shown (LIVE mode)");
-  } else if (elements.recordStreamContainer) {
-    elements.recordStreamContainer.style.display = "none";
-    console.log("[LOCK] Record Stream button hidden (not LIVE mode)");
-  }
+  // ── Multi-Stream UI Logic ──
+  await checkAllSessionStates();
+  updateSessionPanelVisibility();
 }
 
 
@@ -694,18 +689,22 @@ async function submitForm(screenshotBase64) {
   }
 
   try {
-    // Hard stop: never allow submit while recording is still running.
-    // User must stop recording first so we submit a finalized recording only.
-    const stats = await chrome.runtime.sendMessage({ type: 'GET_STATS' });
-    console.log("Current recording stats:", stats);
-    if (stats?.recording) {
-      showError('Stop recording before submitting to Mediascan.');
-      setButtonState(submitButton, {
-        text: 'Recording in Progress',
-        color: 'red',
-        resetAfter: 1800
-      });
-      return;
+    // Block submit only if the CURRENT active tab has a recording in progress.
+    // Other tabs may have finished recordings that are fine to submit independently.
+    const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const currentTabId = activeTab?.id;
+    if (currentTabId) {
+      const stats = await chrome.runtime.sendMessage({ type: 'GET_STATS', tabId: currentTabId }).catch(() => null);
+      console.log('Recording stats for current tab:', stats);
+      if (stats?.recording) {
+        showError('Stop recording on this tab before submitting to Mediascan.');
+        setButtonState(submitButton, {
+          text: 'Recording in Progress',
+          color: 'red',
+          resetAfter: 1800
+        });
+        return;
+      }
     }
 
     // Set loading state
@@ -726,67 +725,21 @@ async function submitForm(screenshotBase64) {
       return;
     }
 
-    // If we have a recorded stream, ensure it belongs to THIS tab + url + platform.
-    // This prevents accidentally attaching an old recording to a different report.
-    const capturedRecording = getCapturedVideo();
-    if (capturedRecording) {
-      const [currentTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      const isSameRecordingContext =
-        currentTab?.id === capturedRecording.tabId &&
-        currentTab?.url === capturedRecording.tabUrl &&
-        platform === capturedRecording.platform;
-
-      if (!isSameRecordingContext) {
-        // Hard safety rule: stale recording is immediately removed.
-        setCapturedVideo(null);
-        clearRecordingInfo();
-        showError('Recorded video was cleared because tab or platform changed. Please record again for this page.');
-        setButtonState(submitButton, {
-          text: 'Recording Cleared',
-          color: 'red',
-          resetAfter: 1800
-        });
+    // ── Per-tab video upload ───────────────────────────────────────────────────
+    // If the current active tab has a recorded video, upload it first.
+    // After upload succeeds the video is cleared; the form is then submitted once as normal.
+    // Note: activeTab / currentTabId already resolved above in the recording guard.
+    const capturedVideo = currentTabId ? getCapturedVideo(currentTabId) : null;
+    if (capturedVideo) {
+      setButtonState(submitButton, { text: 'Uploading video...', color: '#0f766e', loading: true });
+      const upResult = await uploadCurrentSession(currentTabId);
+      if (!upResult) {
+        setButtonState(submitButton, { text: 'Upload Failed', color: 'red', resetAfter: 2000 });
         return;
       }
-
-      setButtonState(submitButton, { text: "Uploading Video...", color: "#0f766e", loading: true });
-
-      try {
-        // Upload happens ONLY on submit: background streams 10MB slices from page memory.
-        const uploadResult = await chrome.runtime.sendMessage({
-          type: 'UPLOAD_CAPTURED_RECORDING',
-          filename: capturedRecording.filename,
-          contentType: capturedRecording.mimeType
-        });
-        if (!uploadResult?.success) {
-          throw new Error(uploadResult?.error || 'Failed to upload streamed recording');
-        }
-
-        // Helpful debug: inspect exact shape returned by background upload handler.
-        console.log('[MSE][POPUP] uploadResult:', uploadResult);
-
-        // Keep only required video fields in payload.
-        if (uploadResult.key) {
-          formData.s3Key = uploadResult.key;
-        }
-        formData.IsVideoUploaded = true;
-
-
-        // Clear local recording after successful upload to avoid duplicate submissions.
-        setCapturedVideo(null);
-        clearRecordingInfo();
-      } catch (uploadError) {
-        console.error('Recording upload failed:', uploadError);
-        showError(uploadError?.message || "Failed to upload recording");
-        setButtonState(submitButton, {
-          text: "Video Upload Failed",
-          color: "red",
-          resetAfter: 1800
-        });
-        return;
-      }
+      if (upResult.key) formData.s3Key = upResult.key;
+      formData.IsVideoUploaded = true;
     }
-
 
     console.log("formData---------------", formData);
 
@@ -868,8 +821,9 @@ async function initializePopup() {
     setupWordCounter('seasonInput', 50);
     setupWordCounter('episodeInput', 50);
 
-    // Check if MSE recording is active and restore button UI
-    await checkRecordingState();
+    // Restore any active sessions into the UI
+    await checkAllSessionStates();
+    updateSessionPanelVisibility();
 
     console.log("[OK] Popup initialized successfully");
   } catch (error) {
@@ -907,6 +861,7 @@ function setupFeatureListeners() {
   setupEditButtons();
   // Pass displayUi so toggle.js doesn't need to import dom.js (avoids circular dep)
   setupLiveVodListener(displayUi);
+  document.getElementById('liveVodToggle')?.addEventListener('change', updateSessionPanelVisibility);
   setupRecordStreamListeners();
 }
 
@@ -1062,6 +1017,23 @@ async function submitYoutubeForm(platform) {
         return;
       }
     }
+    // ── Guard: block automation if any stream is recording or has pending upload ──
+    const allCaptured = getAllCapturedVideos();
+    // Single round-trip: get stats for ALL sessions at once instead of looping.
+    const allStats = await chrome.runtime.sendMessage({ type: 'GET_ALL_STATS' }).catch(() => ({ statsByTabId: {} }));
+    const anyRecording = Object.values(allStats?.statsByTabId || {}).some(s => s?.recording);
+
+    if (anyRecording) {
+      showError('⏹ Stop all stream recordings before running social media automation.');
+      setButtonState(submitButton, { text: 'Recording Active', color: 'red', resetAfter: 2000 });
+      return;
+    }
+    if (allCaptured.length > 0) {
+      showError('⬆ Please upload your recorded streams (Send to Mediascan) before running automation.');
+      setButtonState(submitButton, { text: 'Upload Streams First', color: 'orange', resetAfter: 2500 });
+      return;
+    }
+
     chrome.runtime.sendMessage({ action: "openAndCapture", platform, originalTabId: currentTabId, formData });
 
   } catch (error) {
@@ -1128,7 +1100,7 @@ function createEditButtonHandler(button, input, label) {
       input.style.borderColor = "#ccc";
       input.style.boxShadow = "none";
       button.textContent = "Edit";
-      button.style.background = "#13356e";
+      button.style.background = "#ff9728";
       button.style.transform = "scale(1)";
 
       console.log(`${label} updated:`, input.value);
@@ -1154,17 +1126,31 @@ function createEditButtonHandler(button, input, label) {
 }
 
 /**
- * Setup Record Stream Button Listeners
+ * Setup Stream Session Listeners (multi-stream)
+ * Replaces the old single recordBtn listener.
  */
 function setupRecordStreamListeners() {
-  // Record Stream Button Click Handler
-  const recordBtn = document.getElementById('recordBtn');
-  if (recordBtn) {
-    if (recordBtn.dataset.boundRecordClick === '1') return;
-    recordBtn.dataset.boundRecordClick = '1';
+  const addStreamBtn = document.getElementById('addStreamBtn');
+  if (addStreamBtn) {
+    if (addStreamBtn.dataset.bound === '1') return;
+    addStreamBtn.dataset.bound = '1';
 
-    recordBtn.addEventListener('click', async () => {
-      await handleRecordStream();
+    // Hover effect (moved from HTML onmouseenter/onmouseleave — CSP disallows inline handlers)
+    addStreamBtn.addEventListener('mouseenter', () => {
+      addStreamBtn.style.background = 'rgba(239,199,116,0.15)';
+    });
+    addStreamBtn.addEventListener('mouseleave', () => {
+      addStreamBtn.style.background = 'transparent';
+    });
+
+    // Click: register the currently active tab as a new recording session
+    addStreamBtn.addEventListener('click', async () => {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab || tab.url?.startsWith('chrome')) {
+        showError('Cannot record a Chrome internal page. Switch to a video tab first.');
+        return;
+      }
+      await addSession(tab.id, tab.title, tab.url);
     });
   }
 }

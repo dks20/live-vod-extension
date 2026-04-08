@@ -63,7 +63,7 @@ async function setLatestMediaUrlForTab(tabId, url, sourceType = 'onBeforeRequest
   // Extension type is used as a key in `current[ext]` below.
   // Keep this outside condition so it is always available.
   const ext = getExt(url);
-  console.log('Extension type:', ext);
+  // console.log('Extension type:', ext);
 
   // onBeforeRequest is URL-driven, but if extension is available,
   // keep only known media extensions in this tracker.
@@ -201,7 +201,7 @@ chrome.webRequest.onBeforeRequest.addListener((details) => {
     // Primary path: URL-based match (preferred over onHeadersReceived).
     const url = details.url || '';
     if (!mediaRegex.test(url)) return;
-    console.log('onBeforeRequest for URL:', url);
+    // console.log('onBeforeRequest for URL:', url);
 
     const requestInitiator = details.initiator || '';
     const tabId = await resolveOwnerTabId(details, url, requestInitiator);

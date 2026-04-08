@@ -664,6 +664,31 @@ export function clearAllLanguageChips() {
 }
 
 /**
+ * Restore the saved default audio language after a tab/url change.
+ * Subtitle language is intentionally left blank on every tab change.
+ */
+export async function restoreAudioLanguageDefault() {
+  const saved = await loadDropdownDefaults();
+  const id = saved?.ids?.[DROPDOWN_TYPES.AUDIO_LANGUAGE];
+  const label = saved?.labels?.[DROPDOWN_TYPES.AUDIO_LANGUAGE];
+  if (!id || !label) return; // no default saved — stay blank
+
+  setDropdownSelection(DROPDOWN_TYPES.AUDIO_LANGUAGE, id, label);
+  selectedValues[DROPDOWN_TYPES.AUDIO_LANGUAGE] = [id];
+
+  // Mark the item as checked in the dropdown list
+  const item = dropdownStates[DROPDOWN_TYPES.AUDIO_LANGUAGE]?.itemsContainer?.querySelector(`[data-value="${id}"]`);
+  if (item) item.classList.add('selected');
+
+  // Only render chips on sports platforms (multi-select).
+  // On social/single-select platforms the value is already shown in the input field.
+  if (isSportsPlatform(getCurrentPlatform())) {
+    renderSelectedLanguageChips(DROPDOWN_TYPES.AUDIO_LANGUAGE);
+  }
+  console.log(`🔁 Audio language default restored: ${label}`);
+}
+
+/**
  * Initialize default values functionality  for dropdowns
  */
 export async function initializeDefaultValues() {

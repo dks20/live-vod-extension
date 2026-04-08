@@ -215,7 +215,7 @@ export async function submitDiscoveryData(formData, screenshotBase64, currentPla
       if (!response.ok) {
         return {
           success: false,
-          error: "Failed to submit data"
+          error: result.error || "Failed to submit data"
         };
         // When all urls failed 
       } else if (response.ok && result.numberOfURLsAdded === 0) {

@@ -88,6 +88,18 @@ body {
   }
 }
 
+/* ── Multi-stream session row REC dot pulse ─────────────────────────────── */
+@keyframes recPulse {
+  0%   { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+  70%  { transform: scale(1);    box-shadow: 0 0 0 4px rgba(239, 68, 68, 0); }
+  100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+}
+
+/* Session row hover highlight */
+[id^="session-row-"]:hover {
+  background: rgba(255, 255, 255, 0.09) !important;
+}
+
 /* Dropdown Grid */
 .dropdown-grid {
   display: grid;
@@ -347,7 +359,7 @@ body {
 /* Buttons */
 .btn {
   cursor: pointer;
-  padding: 8px 16px;
+  padding: 5px 10px;
   border-radius: 20px;
   font-weight: 700;
   border: none;
@@ -418,46 +430,53 @@ body {
 
 .section-heading {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 3px 8px;
-  border: 2px solid #000000;
-  background: #666666;
-  margin-bottom: 10px;
+  align-items: flex-end;
+  gap: 0;
+  margin-bottom: 20px;
+  margin-top: 4px;
+}
+
+.section-heading span {
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  font-size: 0.82rem;
+  font-size: 13px;
   font-weight: 700;
-  color: #dbe4f2;
+  color: #ffffff;
+  padding-bottom: 3px;
+  border-bottom: 2px solid #efc774;
 }
 
 .section-heading::after {
   content: "";
   flex: 1;
-  height: 1px;
-  /* background: #ffc82b; */
+  height: 2px;
+  background: #7e7979;
+  margin-bottom: 0;
 }
 
 .default-action-btn {
-  border: 1px solid transparent;
-  /* border-radius: 6px; */
-  padding: 4px 10px;
-  font-size: 0.78rem;
-  line-height: 1.2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 12px;
+  border-radius: 16px;
+  background: transparent;
+  font-size: 11px;
   font-weight: 700;
   cursor: pointer;
+  transition: opacity 0.2s ease, transform 0.1s ease;
+  white-space: nowrap;
 }
 
 .default-action-btn--success {
-  background: #2b7c38;
-  border-color: #21692f;
-  color: #ffffff;
+  border: 1px solid #efc774;
+  color: #efc774;
 }
 
 .default-action-btn--danger {
-  background: #80020d;
-  border-color: #62000a;
+  border: 1px solid rgba(255,255,255,0.35);
   color: #ffffff;
+  background: #1a3a6b;
 }
 
 .word-limit {
@@ -467,20 +486,13 @@ body {
 }
 
 /* Default Buttons Styling */
-#markDefaultBtn,
-#deleteDefaultBtn {
-  transition: opacity 0.2s ease, transform 0.1s ease;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  white-space: nowrap;
-  max-width: 100%;
-  flex-shrink: 0;
+#markDefaultBtn:hover {
+  background: rgba(74,222,128,0.1);
+  transform: translateY(-1px);
 }
 
-#markDefaultBtn:hover,
 #deleteDefaultBtn:hover {
-  opacity: 1 !important;
+  background:#446496;
   transform: translateY(-1px);
 }
 
