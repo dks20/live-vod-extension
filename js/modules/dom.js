@@ -15,7 +15,8 @@ import {
     PLATFORMS,
     ELEMENT_IDS,
     isSocialPlatform,
-    getCurrentPlatform
+    getCurrentPlatform,
+    getPlatformConfig
 } from '../config.js';
 import {
     displayErrorMessage as showError,
@@ -217,28 +218,26 @@ export function displayUi(platform, currentUrl = "") {
         // Show social-specific sections
         showElements(["part1", "part2", "youtube-section", "infringingUrlContainer"]);
 
+        // Read the dynamic config from the registry
+        const config = getPlatformConfig(platform);
+        // const requiresQualityOfPrint = config?.requiredFields?.includes('qualityOfPrintId') || false;
+
         // Most social platforms hide website language and search engine
         toggleGroupDisplay('[data-dropdown="websiteLanguage"]', false);
         toggleGroupDisplay('[data-dropdown="searchEngine"]', false);
-        // TV Channels is non-mandatory by default for social platforms
-        toggleGroupDisplay('[data-dropdown="tvChannel"]', true, false);
-        // Quality of print is shown but non-mandatory for most social platforms
-        toggleGroupDisplay('[data-dropdown="qualityOfPrint"]', true, false);
+        // Calculate visibility and requirement dynamically from the registry
+        const hideTvChannel = config?.hiddenFields?.includes('tvChannel') || false;
+        const requiresTvChannel = config?.requiredFields?.includes('tvChannelId') || false;
 
-        // Platform-specific overrides
-        if (platform === PLATFORMS.FACEBOOK) {
-            // Facebook uses subtitle language and mandatory quality of print
-            toggleGroupDisplay('[data-dropdown="subtitleLanguage"]', true);
-            toggleGroupDisplay('[data-dropdown="qualityOfPrint"]', true, true);
-        } else if (platform === PLATFORMS.INSTAGRAM) {
-            // Instagram uses subtitle language but hides TV Channels
-            toggleGroupDisplay('[data-dropdown="subtitleLanguage"]', true);
-            toggleGroupDisplay('[data-dropdown="tvChannel"]', false);
-        } else if (platform === PLATFORMS.YOUTUBE) {
-            // YouTube: quality of print is non-mandatory, no subtitle language
-            toggleGroupDisplay('[data-dropdown="qualityOfPrint"]', true, false);
-            toggleGroupDisplay('[data-dropdown="subtitleLanguage"]', false);
-        }
+        const hideSubtitleLanguage = config?.hiddenFields?.includes('subtitleLanguage') || false;
+        const requiresSubtitleLanguage = config?.requiredFields?.includes('subtitleLanguageId') || false;
+
+        const hideQualityOfPrint = config?.hiddenFields?.includes('qualityOfPrint') || false;
+        const requiresQualityOfPrint = config?.requiredFields?.includes('qualityOfPrintId') || false;
+
+        toggleGroupDisplay('[data-dropdown="tvChannel"]', !hideTvChannel, requiresTvChannel);
+        toggleGroupDisplay('[data-dropdown="subtitleLanguage"]', !hideSubtitleLanguage, requiresSubtitleLanguage);
+        toggleGroupDisplay('[data-dropdown="qualityOfPrint"]', !hideQualityOfPrint, requiresQualityOfPrint);
 
         // Pre-fill the infringing URL input with the current tab URL
         if (elements.currentInfringingUrlInput) {

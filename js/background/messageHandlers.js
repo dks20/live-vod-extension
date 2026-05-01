@@ -323,6 +323,13 @@ export async function handleStartCapture(message, _sender, sendResponse) {
         await saveSessions(sessions);
     }
 
+    if (filtered.some(r => r?.success) && message?.durationSec) {
+        // Fallback Maximum Wait Limit: 133% of requested time to avoid waiting forever if stream completely dies
+        const maxWaitSec = Math.ceil(message.durationSec * 1.33);
+        chrome.alarms.create(`auto-stop-${tabId}`, { delayInMinutes: maxWaitSec / 60 });
+        console.log(`[MSE][BG] Set MAXIMUM wait limit alarm for tabId=${tabId} in ${maxWaitSec}s`);
+    }
+
     // Reply with the successful result, or the first non-null result, or an error.
     sendResponse(filtered.find(r => r?.success) || filtered[0] || { error: 'No response from any frame' });
 }
@@ -338,6 +345,9 @@ export async function handleStopCapture(message, _sender, sendResponse) {
 
     if (!tabId)           { sendResponse({ error: 'tabId required' }); return; }
     if (!sessions[tabId]) { sendResponse({ error: 'No active session for this tab' }); return; }
+
+    // Clear any pending auto-stop alarm so it doesn't fire if the user manually stops early
+    chrome.alarms.clear(`auto-stop-${tabId}`);
 
     const frameId = sessions[tabId].frameId;
 
@@ -660,5 +670,15 @@ export function setupMessageRouter({ tabIdToLatest, isRunning, setRunning, setTa
             try { sendResponse({ error: err.message }); } catch (_) { }
         });
         return true; // keep message port open until sendResponse is called
+    });
+
+    // Handle auto-stop alarms for background recording sessions
+    chrome.alarms.onAlarm.addListener((alarm) => {
+        if (alarm.name.startsWith('auto-stop-')) {
+            const tabId = parseInt(alarm.name.split('-')[2]);
+            console.log(`[MSE][BG] Auto-stop alarm triggered for tabId=${tabId}`);
+            // Call handleStopCapture directly; no sendResponse needed since it's background-driven
+            handleStopCapture({ tabId }, {}, () => {});
+        }
     });
 }

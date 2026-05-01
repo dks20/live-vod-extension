@@ -14,6 +14,9 @@
     let mimeType = 'video/webm';
     let lastRecordingBlob = null;
     let lastRecordingMeta = null;
+    let lastChunkTime = null;
+    let targetDurationSec = null;
+    let activeDurationSec = 0;
 
     // Prefer MP4 first, then gracefully fall back to WebM.
     const MIME_CANDIDATES = [
@@ -36,7 +39,7 @@
         return videos.find(v => !v.paused && v.readyState >= 2) || videos[0] || null;
     }
 
-    function startRecording() {
+    function startRecording(durationSec) {
         // Stop previous session — always start fresh when popup triggers this
         if (mediaRecorder && mediaRecorder.state !== 'inactive') {
             try { mediaRecorder.stop(); } catch (_) { }
@@ -52,14 +55,38 @@
             chunks = [];
             totalSize = 0;
             startTime = Date.now();
+            lastChunkTime = Date.now();
+            targetDurationSec = durationSec || null;
             lastRecordingBlob = null;
             lastRecordingMeta = null;
+
+            if (window.__MSE_DURATION_TIMER__) clearInterval(window.__MSE_DURATION_TIMER__);
+            activeDurationSec = 0;
+            window.__MSE_DURATION_TIMER__ = setInterval(() => {
+                if (mediaRecorder && mediaRecorder.state === 'recording') {
+                    // If no chunk received in the last 5 seconds, we are buffering
+                    if (Date.now() - lastChunkTime > 5000) {
+                        window.__MSE_IS_BUFFERING__ = true;
+                    } else {
+                        window.__MSE_IS_BUFFERING__ = false;
+                        activeDurationSec += 1;
+                        
+                        // Exact-Length Auto-Stop
+                        if (targetDurationSec && activeDurationSec >= targetDurationSec) {
+                            try {
+                                if (mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+                            } catch (_) {}
+                        }
+                    }
+                }
+            }, 1000);
 
             mediaRecorder = new MediaRecorder(stream, { mimeType });
             mediaRecorder.ondataavailable = (e) => {
                 if (e.data && e.data.size > 0) {
                     chunks.push(e.data);
                     totalSize += e.data.size;
+                    lastChunkTime = Date.now();
                 }
             };
             mediaRecorder.onerror = (e) => console.error('[MSE] MediaRecorder error:', e);
@@ -81,7 +108,23 @@
                 resolve({ chunks: 0, size: 0 });
                 return;
             }
-            mediaRecorder.onstop = () => resolve({ chunks: chunks.length, size: totalSize });
+
+            // If paused (stall), resume first — Chrome may never fire onstop on a paused recorder.
+            if (mediaRecorder.state === 'paused') {
+                try { mediaRecorder.resume(); } catch (_) { }
+            }
+
+            // Safety net: force resolve if onstop never fires
+            const safetyTimer = setTimeout(() => {
+                console.warn('[MSE] Stop safety timer hit');
+                resolve({ chunks: chunks.length, size: totalSize });
+            }, 10000);
+
+            mediaRecorder.onstop = () => {
+                clearTimeout(safetyTimer);
+                resolve({ chunks: chunks.length, size: totalSize });
+            };
+
             mediaRecorder.stop();
         });
     }
@@ -183,16 +226,18 @@
     // postMessage bridge for content.js
     window.addEventListener('message', function (e) {
         if (e.source !== window || !e.data || !e.data.type) return;
-        const { type, id } = e.data;
+        const { type, id, payload } = e.data;
         const respond = (result) => window.postMessage({ type: '__MSE_RESULT__', id, result }, '*');
 
         if (type === '__MSE_START__') {
-            respond(startRecording());
+            respond(startRecording(payload?.durationSec));
         } else if (type === '__MSE_STATS__') {
-            const dur = startTime ? (Date.now() - startTime) / 1000 : 0;
             respond({
-                segments: chunks.length, size: totalSize, duration: dur,
-                recording: !!(mediaRecorder && mediaRecorder.state === 'recording')
+                segments: chunks.length, size: totalSize, 
+                duration: window.__MSE_DURATION_TIMER__ ? activeDurationSec : 0,
+                recording: !!(mediaRecorder && mediaRecorder.state === 'recording'),
+                buffering: !!window.__MSE_IS_BUFFERING__,
+                meta: window.__MSE_GET_RECORDING_META__()
             });
         } else if (type === '__MSE_STOP__') {
             respond({ stopping: true });

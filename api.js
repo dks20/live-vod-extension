@@ -326,10 +326,8 @@ export const validateURLs = async (formData, platform) => {
 
     //🔹 Update successful URLs
     for (const item of successUrls) {
-      let rawUrl = "";
-      if (platform === "youtube") rawUrl = item.sourceURL;
-      if (platform === "instagram") rawUrl = item.videoURL;
-      if (platform === "facebook") rawUrl = item.videoUrl;
+      // Dynamically check common URL keys returned by the backend
+      let rawUrl = item.sourceURL || item.videoURL || item.videoUrl || item.url || item.tiktokUrl || "";
 
       const sourceURL = rawUrl;
       console.log("sourceURL", sourceURL);

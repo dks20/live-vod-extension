@@ -49,7 +49,8 @@ import {
   isToggled, setToggled,
   getScreenshot, setCapturedScreenshot,
   getCapturedVideo, setCapturedVideo, getAllCapturedVideos,
-  indentifyCurrentPage
+  indentifyCurrentPage,
+  getPlatformConfig
 } from './js/config.js';
 import {
   elements,
@@ -445,20 +446,11 @@ async function handlePasteInUrlBox(event) {
 
   const platform = getCurrentPlatform()?.toLowerCase() || PLATFORMS.YOUTUBE;
 
-  // Define platform regexes
-  const regexMap = {
-    youtube: /(?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/g,
-
-    instagram: /(?:https?:\/\/)?(?:www\.)?instagram\.com\/(?:[^\/]+\/)?(?:p|reel)\/([A-Za-z0-9_-]+)/g,
-
-    facebook: /(?:https?:\/\/)?(?:www\.)?facebook\.com\/(?:(?:[^\/?#]+\/)?(?:reel|videos)\/(\d+)|watch\/?\?(?:.*&)?v=(\d+))/g,
-
-    twitter: /(?:https?:\/\/)?(?:www\.)?(?:twitter|x)\.com\/[^\/?#]+\/status\/(\d+)/g
-  };
-
-  const regex = regexMap[platform];
+  const config = getPlatformConfig(platform);
+  
+  const regex = config?.urlExtractionRegex;
   if (!regex) {
-    showError(`Unsupported platform: ${platform}`, 2500);
+    showError(`Unsupported platform for pasting: ${platform}`, 2500);
     return;
   }
 
@@ -469,50 +461,8 @@ async function handlePasteInUrlBox(event) {
     return;
   }
 
-  // Normalize and deduplicate based on platform
-  let newUrls = [];
-  switch (platform) {
-    case "youtube":
-      newUrls = [...new Set(
-        matches.map(m => {
-          const fullMatch = m[0]; // the original matched URL
-          const videoId = m[1];   // the extracted video ID
-
-          // If the original URL was a Shorts URL, keep it as Shorts
-          if (fullMatch.includes('/shorts/')) {
-            return `https://www.youtube.com/shorts/${videoId}/`;
-          }
-
-          // Otherwise (watch?v= or youtu.be) normalize to /watch?v=
-          let base = `https://www.youtube.com/watch?v=${videoId}`;
-          return base.endsWith("/") ? base : base + "/";
-        })
-      )];
-      break;
-
-    case "instagram":
-      newUrls = [...new Set(matches.map(m => {
-        const type = m[0].includes("/reel/") ? "reel" : "p";
-        return `https://www.instagram.com/${type}/${m[1]}/`;
-      }))];
-      break;
-
-    case "facebook":
-      newUrls = [...new Set(matches.map(m => {
-        const full = m[0]; // the entire matched URL
-        // Normalize: ensure trailing slash
-        return full.endsWith("/") ? full : full + "/";
-      }))];
-      break;
-
-    case "twitter":
-      newUrls = [...new Set(matches.map(m => `https://twitter.com/i/web/status/${m[1]}`))];
-      break;
-
-    default:
-      showError(`Unsupported platform: ${platform}`, 2500);
-      return;
-  }
+  // Normalize and deduplicate based on platform registry config
+  const newUrls = [...new Set(matches.map(m => config.normalizeUrlMatch(m)))];
 
   try {
     const existingJobs = await getAllJobs(platform);

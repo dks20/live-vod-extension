@@ -239,7 +239,7 @@ if (!window.__MSE_CONTENT_BRIDGE__) {
 
   let msgId = 0;
 
-  function sendToHook(type) {
+  function sendToHook(type, payload = {}) {
     return new Promise((resolve) => {
       const id = ++msgId;
       const handler = (e) => {
@@ -249,13 +249,13 @@ if (!window.__MSE_CONTENT_BRIDGE__) {
         }
       };
       window.addEventListener('message', handler);
-      window.postMessage({ type, id }, '*');
+      window.postMessage({ type, id, payload }, '*');
     });
   }
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === 'START_CAPTURE') {
-      sendToHook('__MSE_START__').then(r => sendResponse(r || { success: true }));
+      sendToHook('__MSE_START__', { durationSec: msg.durationSec }).then(r => sendResponse(r || { success: true }));
       return true;
     }
     if (msg.type === 'GET_STATS') {

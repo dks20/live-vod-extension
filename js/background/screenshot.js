@@ -257,9 +257,9 @@ export async function captureMidFrameScreenshot(sourceUrl, platform, { setCurren
         }
     }
 
-    // ── Instagram / Facebook ────────────────────────────────────────────
-    if (platform === 'facebook' || platform === 'instagram') {
-        console.log('🎬 Capturing mid-frame screenshot for Facebook/Instagram video:', sourceUrl);
+    // ── Instagram / Facebook / TikTok / Twitter ───────────────────────
+    if (platform === 'facebook' || platform === 'instagram' || platform === 'tiktok' || platform === 'twitter') {
+        console.log(`🎬 Capturing mid-frame screenshot for ${platform} video:`, sourceUrl);
         try {
             await chrome.scripting.executeScript({
                 target: { tabId: tab.id },
@@ -368,7 +368,7 @@ export async function uploadBatch(batchScreenshots, platform, formData = {}) {
         }
 
         // ── Parse per-URL success/failure from server response ─────────────────
-        const successUrls = (parsed?.successData || []).map(d => d.sourceURL || d.videoUrl || d.videoURL ).filter(Boolean);
+        const successUrls = (parsed?.successData || []).map(d => d.sourceURL || d.videoUrl || d.videoURL).filter(Boolean);
         const failureDetails = (parsed?.failureData || []).map(d => ({
             url: d.sourceURL || d.videoUrl || d.videoURL || 'Unknown URL',
             reason: d.reason || 'Unknown reason'

@@ -27,8 +27,34 @@ export const CHUNK_SIZE = 10 * 1024 * 1024; // 10 MB
 export const MAX_VIDEO_DURATION = 480; // seconds
 
 // Helper Functions for State Management
-export const isSocialPlatform = (p) => [PLATFORMS.YOUTUBE, PLATFORMS.FACEBOOK, PLATFORMS.INSTAGRAM, PLATFORMS.TWITTER].includes(p);
-export const isSportsPlatform = (p) => [PLATFORMS.LIVE, PLATFORMS.VOD].includes(p);
+import { 
+    PLATFORMS, 
+    SOCIAL_PLATFORMS, 
+    SPORTS_PLATFORMS, 
+    REQUIRED_FORM_FIELDS_FOR_SPORTS, 
+    REQUIRED_FORM_FIELDS_FOR_SOCIALMEDIA,
+    isSocialPlatform, 
+    isSportsPlatform,
+    getPlatformConfig,
+    PLATFORM_REGISTRY,
+    identifyPlatformFromUrl,
+    identifyPlatformFromUrl as indentifyCurrentPage // Aliased to maintain backwards compatibility
+} from './platforms.js';
+
+export {
+    PLATFORMS,
+    SOCIAL_PLATFORMS,
+    SPORTS_PLATFORMS,
+    REQUIRED_FORM_FIELDS_FOR_SPORTS,
+    REQUIRED_FORM_FIELDS_FOR_SOCIALMEDIA,
+    isSocialPlatform,
+    isSportsPlatform,
+    getPlatformConfig,
+    PLATFORM_REGISTRY,
+    identifyPlatformFromUrl,
+    indentifyCurrentPage
+};
+
 export const getCurrentPlatform = () => currentPlatform;
 export const setCurrentPlatform = (p) => { currentPlatform = p; };
 export const isToggled = () => istoggled;
@@ -60,44 +86,6 @@ export const clearAllCapturedVideos = () => _capturedVideos.clear();
 
 /** How many streams currently have a captured video ready. */
 export const getCapturedVideoCount = () => _capturedVideos.size;
-export const indentifyCurrentPage = (p) => {
-    if (p.includes("youtube.com")) {
-        return PLATFORMS.YOUTUBE;
-    } else if (p.includes("facebook.com")) {
-        return PLATFORMS.FACEBOOK;
-    } else if (p.includes("instagram.com")) {
-        return PLATFORMS.INSTAGRAM;
-    } else if (p.includes("twitter.com")) {
-        return PLATFORMS.TWITTER;
-    } else {
-        return PLATFORMS.VOD;
-    }
-};
-
-// const searchengineId = "3A3099FC-D46F-11ED-9B5B-00155DE3E4A5"; // Fixed search engine ID for this extensioN
-
-// ============ PLATFORMS ============
-
-export const PLATFORMS = {
-    YOUTUBE: 'youtube',
-    INSTAGRAM: 'instagram',
-    FACEBOOK: 'facebook',
-    TWITTER: 'twitter',
-    VOD: 'vod',
-    LIVE: 'live'
-};
-
-export const SOCIAL_PLATFORMS = [
-    PLATFORMS.YOUTUBE,
-    PLATFORMS.INSTAGRAM,
-    PLATFORMS.FACEBOOK,
-    PLATFORMS.TWITTER
-];
-
-export const SPORTS_PLATFORMS = [
-    PLATFORMS.VOD,
-    PLATFORMS.LIVE
-];
 
 export const ELEMENT_IDS = {
     SEND_TO_MEDIASCAN: "sendToMediaScan",
@@ -115,18 +103,6 @@ export const ELEMENT_IDS = {
     EXTRA_SOURCE_URL_INPUT: "extraSourceUrlsInput"
 };
 
-
-// Required form fields for validation
-export const REQUIRED_FORM_FIELDS_FOR_SPORTS = [
-    'userId', 'clientId', 'assetId', 'tvChannelId', 'countryId',
-    'searchEngineId', 'audioLanguageId', 'infringementId', 'clientShare',
-    'infringingUrl', 'sourceUrl', 'keyword'
-];
-export const REQUIRED_FORM_FIELDS_FOR_SOCIALMEDIA = [
-    'userId', 'clientId', 'assetId', 'countryId',
-    'audioLanguageId', 'infringementId', 'clientShare',
-    'keyword'
-];
 
 // Invalid source URL values that should trigger validation errors
 export const INVALID_SOURCE_URL_VALUES = [
@@ -189,5 +165,5 @@ export const ERROR_MESSAGES = {
 // IndexedDB core config
 export const DB_CONFIG = {
     NAME: "AllUrlsAutomationDB",
-    VERSION: 5
+    VERSION: 6
 };

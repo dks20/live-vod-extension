@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MediaScan Chrome Extension",
-  "version": "1.2.3",
+  "version": "1.2.5",
   "icons": {
     "16": "icons/logo16.png",
     "32": "icons/logo32.png",
@@ -19,7 +19,8 @@
     "scripting",
     "webRequest",
     "webNavigation",
-    "downloads"
+    "downloads",
+    "alarms"
   ],
   "background": {
     "service_worker": "background.js",

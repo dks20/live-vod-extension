@@ -21,7 +21,8 @@ import {
     ELEMENT_IDS,
     isSocialPlatform,
     isSportsPlatform,
-    isToggled
+    isToggled,
+    getPlatformConfig
 } from '../config.js';
 import { saveKeywordDefault, loadKeywordDefault, deleteKeywordDefault } from '../utils/storage.js';
 import {
@@ -90,19 +91,23 @@ export function getFormData(platform = 'vod', dependencies = {}) {
     // SOCIAL PLATFORM FIELDS (YouTube / Instagram / Facebook)
     // ------------------------------------------------------------------
     if (isSocialPlatform(platform)) {
-        // Each social platform has slightly different optional fields.
-        // This map drives which extra dropdown values to include.
-        const socialFieldMap = {
-            [PLATFORMS.YOUTUBE]: ['qualityOfPrint', 'tvChannel'],
-            [PLATFORMS.INSTAGRAM]: ['qualityOfPrint', 'subtitleLanguage'],
-            [PLATFORMS.FACEBOOK]: ['qualityOfPrint', 'subtitleLanguage'],
-        };
+        const config = getPlatformConfig(platform);
+        
+        // List of all possible optional social fields
+        const allSocialFields = ['qualityOfPrint', 'tvChannel', 'subtitleLanguage'];
 
         // Build the social-specific part of the payload dynamically
-        // (avoids a big switch/case for each platform)
-        const socialPayload = (socialFieldMap[platform] || []).reduce((acc, fieldName) => {
+        // If a field is NOT listed in the platform's hiddenFields, we extract it.
+        const socialPayload = allSocialFields.reduce((acc, fieldName) => {
             const fieldId = `${fieldName}Id`;
-            acc[fieldId] = getSelectedValue(fieldName);
+            
+            // Check if this field is explicitly hidden in the registry
+            const isHidden = config?.hiddenFields?.includes(fieldName) || 
+                             config?.hiddenFields?.includes(fieldId);
+                             
+            if (!isHidden) {
+                acc[fieldId] = getSelectedValue(fieldName);
+            }
             return acc;
         }, {});
 

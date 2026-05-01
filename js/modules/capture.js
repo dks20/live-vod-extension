@@ -64,8 +64,8 @@ export async function captureScreenshotWithRetry(maxRetries = 5, delayMs = 1000)
 export async function refreshScreenshot() {
     try {
         const screenshotData = await captureScreenshotWithRetry();
-        const timestamp      = getSystemTimeUTC();
-        let overlayText      = "";
+        const timestamp = getSystemTimeUTC();
+        let overlayText = "";
 
         if (!screenshotData) {
             console.warn("⚠️ No screenshot data captured.");
@@ -76,7 +76,7 @@ export async function refreshScreenshot() {
         if (isSportsPlatform(getCurrentPlatform())) {
             // Sports platform: include URL, IP, source URL, M3U8 stream URL
             const sourceUrlValue = document.getElementById("currentSourceUrlInput")?.value || "";
-            const currentUrl     = document.getElementById("currentInfringingUrlInput")?.value || "";
+            const currentUrl = document.getElementById("currentInfringingUrlInput")?.value || "";
             // Ask the background SW to resolve the IP address of the infringing URL
             const ip = await new Promise(resolve =>
                 chrome.runtime.sendMessage({ type: "RESOLVE_IP", url: currentUrl }, r => resolve(r?.ip || "N/A"))
@@ -253,8 +253,8 @@ function createSessionRow(tabId, tabTitle, tabUrl) {
     // ── Remove button (✕) ──
     // Clicking this removes the session from the panel and tells the background to clean up
     const removeBtn = document.createElement('button');
-    removeBtn.type    = 'button';
-    removeBtn.title   = 'Remove stream';
+    removeBtn.type = 'button';
+    removeBtn.title = 'Remove stream';
     removeBtn.textContent = '✕';
     removeBtn.style.cssText = `
         border:none; background:rgba(172,0,17,0.7); color:#fff;
@@ -275,11 +275,11 @@ function setSessionStatus(tabId, text, type = 'idle') {
     if (!el) return;
     // Each status type has its own colour scheme
     const styles = {
-        idle:      'background:rgba(255,255,255,0.1); color:rgba(255,255,255,0.5);',
+        idle: 'background:rgba(255,255,255,0.1); color:rgba(255,255,255,0.5);',
         recording: 'background:rgba(239,68,68,0.18); color:#f87171;',   // red-ish
-        done:      'background:rgba(40,167,69,0.18); color:#4ade80;',   // green-ish
+        done: 'background:rgba(40,167,69,0.18); color:#4ade80;',   // green-ish
         uploading: 'background:rgba(251,191,36,0.18); color:#fbbf24;',  // yellow-ish
-        error:     'background:rgba(239,68,68,0.18); color:#f87171;',   // red-ish
+        error: 'background:rgba(239,68,68,0.18); color:#f87171;',   // red-ish
     };
     el.style.cssText = `
         font-size:10px; font-weight:700; padding:2px 7px;
@@ -345,8 +345,8 @@ export function setSessionPreview(tabId, previewUrl) {
         const url = previewUrls.get(tabId);
         if (!url) return;
         const container = document.getElementById('videoPreviewContainer');
-        const video     = document.getElementById('previewVideo');
-        const closeBtn  = document.getElementById('closePreviewBtn');
+        const video = document.getElementById('previewVideo');
+        const closeBtn = document.getElementById('closePreviewBtn');
         if (!container || !video) return;
         video.src = url;
         container.style.display = 'block';
@@ -371,7 +371,7 @@ export function setSessionPreview(tabId, previewUrl) {
 function updateUploadQueueInfo() {
     const el = document.getElementById('uploadQueueInfo');
     if (!el) return;
-    const all   = getAllCapturedVideos();
+    const all = getAllCapturedVideos();
     const count = all.length;
     if (count === 0) {
         el.textContent = ''; // Nothing to show if no recordings are ready
@@ -413,7 +413,7 @@ export async function addSession(tabId, tabTitle, tabUrl) {
         type: 'SET_SESSION',
         tabId,
         tabTitle: tabTitle || '',
-        tabUrl:   tabUrl   || ''
+        tabUrl: tabUrl || ''
     }).catch(() => null);
 
     // If the background says we've hit the limit, show an error and stop
@@ -472,7 +472,7 @@ export async function removeSession(tabId) {
 
     // If the preview modal is currently showing this stream, close it
     const container = document.getElementById('videoPreviewContainer');
-    const video     = document.getElementById('previewVideo');
+    const video = document.getElementById('previewVideo');
     if (container?.dataset.previewTabId === String(tabId)) {
         container.style.display = 'none';
         container.dataset.previewTabId = '';
@@ -497,8 +497,12 @@ async function pollStats(tabId) {
     try {
         const s = await chrome.runtime.sendMessage({ type: 'GET_STATS', tabId });
         if (s?.recording) {
-            // Update the status badge: "● 1m 23s  48.2 MB"
-            setSessionStatus(tabId, `● ${formatDuration(s.duration)}  ${formatBytes(s.size)}`, 'recording');
+            if (s.buffering) {
+                // 'uploading' style is yellow/orange
+                setSessionStatus(tabId, `⚠️ Buffering ${formatDuration(s.duration)}  ${formatBytes(s.size)}`, 'uploading');
+            } else {
+                setSessionStatus(tabId, `● REC ${formatDuration(s.duration)}  ${formatBytes(s.size)}`, 'recording');
+            }
         }
     } catch (_) { /* silently ignore — tab may have closed */ }
 }
@@ -514,8 +518,10 @@ async function startRecordingSession(tabId, durationSec = MAX_VIDEO_DURATION) {
     setSessionStatus(tabId, 'Starting...', 'idle');
 
     try {
-        // Tell background SW to inject the MediaRecorder into the tab and start recording
-        const start = await chrome.runtime.sendMessage({ type: 'START_CAPTURE', tabId });
+        // Tell background SW to inject the MediaRecorder into the tab and start recording.
+        // We pass durationSec so the background can set an alarm to auto-stop it
+        // even if the user closes the side panel.
+        const start = await chrome.runtime.sendMessage({ type: 'START_CAPTURE', tabId, durationSec });
         if (start?.error) {
             setSessionStatus(tabId, '❌ ' + start.error, 'error');
             setSessionRecBtn(tabId, 'idle');
@@ -526,7 +532,7 @@ async function startRecordingSession(tabId, durationSec = MAX_VIDEO_DURATION) {
         // 2000ms interval: still feels live to the user, half the messages vs 1000ms.
         // Auto-stop fires at the duration the user picked (3 / 5 / 8 min).
         state.recording = true;
-        state.statsTimer    = setInterval(() => pollStats(tabId), 2000);
+        state.statsTimer = setInterval(() => pollStats(tabId), 2000);
         state.autoStopTimer = setTimeout(() => stopRecordingSession(tabId, true), durationSec * 1000);
 
         // Update the row button and status to show STOP + live counter
@@ -543,6 +549,10 @@ async function startRecordingSession(tabId, durationSec = MAX_VIDEO_DURATION) {
 async function stopRecordingSession(tabId, auto = false) {
     const state = sessionStates.get(tabId);
     if (!state?.recording) return; // Nothing to stop if not currently recording
+
+    // Mark it as not recording immediately to prevent double-execution
+    // (e.g. if the user clicks stop while an auto-stop alarm is already firing)
+    state.recording = false;
 
     // Stop the stats poll and auto-stop timer
     clearInterval(state.statsTimer);
@@ -575,10 +585,10 @@ async function stopRecordingSession(tabId, auto = false) {
                 recordingMode: 'streamed',
                 filename: reply.filename || null,
                 mimeType: reply.mimeType || null,
-                size:     reply.size     || null,
+                size: reply.size || null,
                 duration: reply.duration || null,
                 tabId,
-                tabUrl:   tab?.url   || null,
+                tabUrl: tab?.url || null,
                 tabTitle: tab?.title || null,
                 platform: 'live'
             });
@@ -597,7 +607,6 @@ async function stopRecordingSession(tabId, auto = false) {
     }
 
     // Reset state so the row can be interacted with again
-    state.recording = false;
     setSessionRecBtn(tabId, 'idle');
     state.actionInProgress = false;
 }
@@ -635,15 +644,15 @@ export async function checkAllSessionStates() {
             chrome.runtime.sendMessage({ type: 'GET_ALL_STATS' })
         ]);
 
-        const sessions    = sessionsReply?.sessions    || {};
-        const statsByTabId = statsReply?.statsByTabId  || {};
+        const sessions = sessionsReply?.sessions || {};
+        const statsByTabId = statsReply?.statsByTabId || {};
 
         // Fetch all live tab info in parallel (title/url for row labels).
-        const tabIds  = Object.keys(sessions).map(Number);
+        const tabIds = Object.keys(sessions).map(Number);
         const tabInfos = await Promise.all(tabIds.map(id => chrome.tabs.get(id).catch(() => null)));
-        const tabMap   = Object.fromEntries(tabIds.map((id, i) => [id, tabInfos[i]]));
+        const tabMap = Object.fromEntries(tabIds.map((id, i) => [id, tabInfos[i]]));
 
-        const list  = document.getElementById('sessionList');
+        const list = document.getElementById('sessionList');
 
         for (const [tidStr, meta] of Object.entries(sessions)) {
             const tabId = Number(tidStr);
@@ -663,18 +672,41 @@ export async function checkAllSessionStates() {
             }
 
             // Apply the stats we already fetched — no extra messages needed.
-            const s     = statsByTabId[tabId];
+            const s = statsByTabId[tabId];
             const state = sessionStates.get(tabId);
             if (s?.recording) {
                 // Session is live — resume the stats poll and show the STOP button.
                 state.recording = true;
                 if (!state.statsTimer) state.statsTimer = setInterval(() => pollStats(tabId), 2000);
                 setSessionRecBtn(tabId, 'recording');
-                setSessionStatus(tabId, `● REC ${formatDuration(s.duration)}  ${formatBytes(s.size)}`, 'recording');
+
+                if (s.buffering) {
+                    setSessionStatus(tabId, `⚠️ Buffering ${formatDuration(s.duration)}  ${formatBytes(s.size)}`, 'uploading');
+                } else {
+                    setSessionStatus(tabId, `● REC ${formatDuration(s.duration)}  ${formatBytes(s.size)}`, 'recording');
+                }
             } else {
-                // Not recording — show ✅ done badge if a video is ready to upload.
-                const v = getCapturedVideo(tabId);
-                if (v) setSessionStatus(tabId, `✅ ${formatDuration(v.duration)}  ${formatBytes(v.size)}`, 'done');
+                // Not recording — check if we have a finalized recording.
+                let v = getCapturedVideo(tabId);
+                // If it auto-stopped while the panel was closed, we must reconstruct it from background stats
+                if (!v && s?.meta) {
+                    v = {
+                        recordingMode: 'streamed',
+                        filename: s.meta.filename,
+                        mimeType: s.meta.mimeType,
+                        size: s.meta.size,
+                        duration: s.meta.duration,
+                        tabId,
+                        tabUrl: tab?.url || meta.tabUrl,
+                        tabTitle: tab?.title || meta.tabTitle,
+                        platform: 'live'
+                    };
+                    setCapturedVideo(tabId, v);
+                }
+
+                if (v) {
+                    setSessionStatus(tabId, `✅ ${formatDuration(v.duration)}  ${formatBytes(v.size)}`, 'done');
+                }
             }
 
         }
