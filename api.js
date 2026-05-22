@@ -327,7 +327,7 @@ export const validateURLs = async (formData, platform) => {
     //🔹 Update successful URLs
     for (const item of successUrls) {
       // Dynamically check common URL keys returned by the backend
-      let rawUrl = item.sourceURL || item.videoURL || item.videoUrl || item.url || item.tiktokUrl || "";
+      let rawUrl = item.sourceURL || item.videoURL || item.videoUrl || item.url || item.tiktokUrl || item.source_url_link || "";
 
       const sourceURL = rawUrl;
       console.log("sourceURL", sourceURL);

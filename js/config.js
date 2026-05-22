@@ -27,13 +27,13 @@ export const CHUNK_SIZE = 10 * 1024 * 1024; // 10 MB
 export const MAX_VIDEO_DURATION = 480; // seconds
 
 // Helper Functions for State Management
-import { 
-    PLATFORMS, 
-    SOCIAL_PLATFORMS, 
-    SPORTS_PLATFORMS, 
-    REQUIRED_FORM_FIELDS_FOR_SPORTS, 
+import {
+    PLATFORMS,
+    SOCIAL_PLATFORMS,
+    SPORTS_PLATFORMS,
+    REQUIRED_FORM_FIELDS_FOR_SPORTS,
     REQUIRED_FORM_FIELDS_FOR_SOCIALMEDIA,
-    isSocialPlatform, 
+    isSocialPlatform,
     isSportsPlatform,
     getPlatformConfig,
     PLATFORM_REGISTRY,
@@ -165,5 +165,5 @@ export const ERROR_MESSAGES = {
 // IndexedDB core config
 export const DB_CONFIG = {
     NAME: "AllUrlsAutomationDB",
-    VERSION: 6
+    VERSION: 7
 };

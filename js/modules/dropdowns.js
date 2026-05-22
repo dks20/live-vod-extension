@@ -1,12 +1,12 @@
 /**
- * Dropdown System Module - Simplified
- * 
- * Handles all dropdown functionality including:
- * - Loading data from API
- * - Managing user selections
- * - Saving/loading defaults
- * - Client-specific validation (Nagra clients)
- */
+* Dropdown System Module - Simplified
+* 
+* Handles all dropdown functionality including:
+* - Loading data from API
+* - Managing user selections
+* - Saving/loading defaults
+* - Client-specific validation (Nagra clients)
+*/
 
 import { DROPDOWN_TYPES, CSS_CLASSES, SUCCESS_MESSAGES, isSportsPlatform, getCurrentPlatform } from '../config.js';
 import { displaySuccessMessage, displayLoadingErrorMessage, hideLoadingMessage } from '../utils/ui.js';
@@ -15,7 +15,6 @@ import { fetchAssets } from '../../api.js';
 
 // Store dropdown container states (open/closed, selected values)
 const dropdownStates = {};
-
 
 // Store selected IDs for each dropdown type
 // Used to track what user has selected and for saving defaults
@@ -31,7 +30,6 @@ const selectedValues = {
   qualityOfPrint: null,
   subtitleLanguage: [], // Multi-select for subtitle language
 };
-
 
 /**
  * Load dropdown data into all dropdowns 

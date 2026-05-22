@@ -82,16 +82,31 @@ export const PLATFORM_REGISTRY = {
         requiredFields: ['userId', 'clientId', 'assetId', 'countryId', 'audioLanguageId', 'infringementId', 'clientShare', 'keyword', 'qualityOfPrintId'],
         hiddenFields: ['searchEngine']
     },
+    dailymotion: {
+        id: 'dailymotion',
+        category: 'social',
+        urlRegex: /^https?:\/\/(www\.)?(dailymotion\.com)\/.*$/,
+
+        urlExtractionRegex: /(?:https?:\/\/)?(?:www\.)?dailymotion\.com\/video\/([a-zA-Z0-9]+)(?:\?[^\s]*)?/g,
+        normalizeUrlMatch: (m) => {
+            return m[0].endsWith('/') ? m[0] : m[0] + '/';
+        },
+
+        supportsAutoScreenshot: true,
+        requiredFields: ['userId', 'clientId', 'assetId', 'countryId', 'audioLanguageId', 'infringementId', 'clientShare', 'keyword', 'qualityOfPrintId'],
+        hiddenFields: ['searchEngine']
+    },
     twitter: {
         id: 'twitter',
         category: 'social',
         urlRegex: /^https?:\/\/(www\.)?(twitter\.com|x\.com)\/.*$/,
 
-        urlExtractionRegex: /(?:https?:\/\/)?(?:www\.)?(?:twitter|x)\.com\/[^\/?#]+\/status\/(\d+)/g,
-        normalizeUrlMatch: (m) => `https://twitter.com/i/web/status/${m[1]}`,
-
+        urlExtractionRegex: /(?:https?:\/\/)?(?:www\.)?(?:twitter|x)\.com\/[A-Za-z0-9_]+\/status\/\d+(?:\/(?:photo|video)(?:\/\d+)?)?/g,
+        normalizeUrlMatch: (m) => {
+            return m[0] + '/';
+        },
         supportsAutoScreenshot: true,
-        requiredFields: ['userId', 'clientId', 'assetId', 'countryId', 'audioLanguageId', 'infringementId', 'clientShare', 'keyword'],
+        requiredFields: ['userId', 'clientId', 'assetId', 'countryId', 'audioLanguageId', 'infringementId', 'clientShare', 'keyword', 'qualityOfPrintId'],
         hiddenFields: ['tvChannel', 'searchEngine']
     },
     vod: {
@@ -152,3 +167,4 @@ export const identifyPlatformFromUrl = (url) => {
     }
     return PLATFORMS.VOD; // Default fallback
 };
+

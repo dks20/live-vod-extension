@@ -447,7 +447,7 @@ async function handlePasteInUrlBox(event) {
   const platform = getCurrentPlatform()?.toLowerCase() || PLATFORMS.YOUTUBE;
 
   const config = getPlatformConfig(platform);
-  
+
   const regex = config?.urlExtractionRegex;
   if (!regex) {
     showError(`Unsupported platform for pasting: ${platform}`, 2500);
@@ -503,7 +503,6 @@ async function handlePasteInUrlBox(event) {
 }
 
 
-
 // ============ MEDIA COLLECTION ============
 
 /**
@@ -548,6 +547,13 @@ async function getUrlsFromPage() {
 
       // Extract the actual media information from the response object
       console.log("[DATA] Received from background:", data);
+
+      // This ensures we only show stream URLs that belong to the exact page the user is currently on.
+      if (data.tabUrl != tab.url) {
+        elements.currentSourceUrlInput.value = "No iframe URLs found";
+        elements.currentM3u8UrlInput.value = "No HLS URLs found";
+        return;
+      }
 
       const iframe = data.iframeSrc || null;
       const m3u8 = data.m3u8 || null;

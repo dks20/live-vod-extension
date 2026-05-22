@@ -48,7 +48,7 @@ function getExt(url) {
   } catch (_) { return ''; }
 }
 
-// ── Tab Media Tracker ─────────────────────────────────────────────────────────
+// ── Tab Media Tracker ─────────────────────────────────────────────────────────--
 /**
  * Save the latest media URL for a tab and optionally refresh page-level metadata.
  *
@@ -181,7 +181,7 @@ chrome.webRequest.onHeadersReceived.addListener((details) => {
       return;
     }
 
-    console.log('onHeadersReceived for URL:', url);
+    // console.log('onHeadersReceived for URL:', url);
     const requestInitiator = details.initiator || '';
     const tabId = await resolveOwnerTabId(details, url, requestInitiator);
 
@@ -197,19 +197,20 @@ chrome.webRequest.onHeadersReceived.addListener((details) => {
 // ✅ FIX #2: Outer listener is synchronous (MV3 requirement).
 //    Async work runs in a fire-and-forget IIFE so awaits are never dropped.
 chrome.webRequest.onBeforeRequest.addListener((details) => {
-  (async () => {
-    // Primary path: URL-based match (preferred over onHeadersReceived).
-    const url = details.url || '';
-    if (!mediaRegex.test(url)) return;
-    // console.log('onBeforeRequest for URL:', url);
+  
+    (async () => {
+      // Primary path: URL-based match (preferred over onHeadersReceived).
+      const url = details.url || '';
+      if (!mediaRegex.test(url)) return;
+      // console.log('onBeforeRequest for URL:', url);
 
-    const requestInitiator = details.initiator || '';
-    const tabId = await resolveOwnerTabId(details, url, requestInitiator);
+      const requestInitiator = details.initiator || '';
+      const tabId = await resolveOwnerTabId(details, url, requestInitiator);
 
-    if (tabId >= 0) {
-      setLatestMediaUrlForTab(tabId, url, 'onBeforeRequest', requestInitiator);
-    }
-  })();
+      if (tabId >= 0) {
+        setLatestMediaUrlForTab(tabId, url, 'onBeforeRequest', requestInitiator);
+      }
+    })();
 }, { urls: ['<all_urls>'] });
 
 // ── Tab Lifecycle Listeners ───────────────────────────────────────────────────
@@ -240,7 +241,7 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
   // the side panel for each tab the automation opens/closes
   if (automationRunning) return;
 
-  console.log(`Tab activated: ${activeInfo.tabId}`);
+  // console.log(`Tab activated: ${activeInfo.tabId}`);
   await notifySidePanelOfTabChange(activeInfo.tabId);
 
   // YouTube content script injection
@@ -264,7 +265,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   if (automationRunning) return;
 
   if (changeInfo.status === 'complete' && tab.active) {
-    console.log(`Tab updated: ${tabId}`);
+    // console.log(`Tab updated: ${tabId}`);
     // tabIdToLatest.delete(tabId); // Don't clear on update — keep existing media URL until we see a new one. Otherwise side panel loses context during page navigations.
     await notifySidePanelOfTabChange(tabId);
   }
@@ -331,7 +332,7 @@ async function notifySidePanelOfTabChange(tabId) {
   try {
     const tab = await chrome.tabs.get(tabId);
     await chrome.runtime.sendMessage({ type: 'TAB_CHANGED', tabId, url: tab.url });
-    console.log(`Notified side panel of tab change: ${tabId}`);
+    // console.log(`Notified side panel of tab change: ${tabId}`);
   } catch (error) {
     console.log('Side panel not active or error:', error.message);
   }

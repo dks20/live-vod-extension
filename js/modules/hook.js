@@ -70,12 +70,12 @@
                     } else {
                         window.__MSE_IS_BUFFERING__ = false;
                         activeDurationSec += 1;
-                        
-                        // Exact-Length Auto-Stop
+
+                        // Exact-Length Auto-Stop   
                         if (targetDurationSec && activeDurationSec >= targetDurationSec) {
                             try {
                                 if (mediaRecorder.state !== 'inactive') mediaRecorder.stop();
-                            } catch (_) {}
+                            } catch (_) { }
                         }
                     }
                 }
@@ -233,7 +233,7 @@
             respond(startRecording(payload?.durationSec));
         } else if (type === '__MSE_STATS__') {
             respond({
-                segments: chunks.length, size: totalSize, 
+                segments: chunks.length, size: totalSize,
                 duration: window.__MSE_DURATION_TIMER__ ? activeDurationSec : 0,
                 recording: !!(mediaRecorder && mediaRecorder.state === 'recording'),
                 buffering: !!window.__MSE_IS_BUFFERING__,

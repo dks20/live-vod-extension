@@ -257,25 +257,143 @@ export async function captureMidFrameScreenshot(sourceUrl, platform, { setCurren
         }
     }
 
+    // ── Dailymotion (Official API Ad-Skipper) ─────────────────────────
+    // KEY FINDINGS from live browser analysis:
+    // 1. Video is in cross-origin iframe — cannot manipulate it directly
+    // 2. player.seek() is silently ignored during ad playback
+    // 3. ONLY working approach: poll adIsPlaying=false, THEN seek real video
+    // 4. world:'MAIN' is required so executeScript can see window.dailymotion
+    // 5. captureVisibleTab must be called with the DM tab forced-active first
+    if (platform === 'dailymotion') {
+        console.log(`🎬 [DM] Starting simple capture for:`, sourceUrl);
+        try {
+            const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+            // Force tab active for reliable playback and capture
+            await chrome.tabs.update(tab.id, { active: true });
+            await sleep(300);
+
+            // Execute a simple script to find the player, seek to middle, and wait a moment
+            await chrome.scripting.executeScript({
+                target: { tabId: tab.id },
+                world: 'MAIN', // Required to see window.dailymotion
+                func: async () => {
+                    const delay = (ms) => new Promise(r => setTimeout(r, ms));
+
+                    let player = null;
+                    // Wait up to 15s for DM player to initialize
+                    for (let i = 0; i < 60; i++) {
+                        try {
+                            if (window.dailymotion?.getAllPlayers) {
+                                const list = window.dailymotion.getAllPlayers();
+                                if (list.length > 0) { player = await list[0]; break; }
+                            }
+                        } catch (e) { }
+                        await delay(250);
+                    }
+
+                    if (!player) return 'No Player Found';
+
+                    // Start playback
+                    try { await player.play(); } catch (e) { }
+
+                    // Wait for the video to ACTUALLY start playing, then seek to middle.
+                    // (Dailymotion silently ignores player.seek() if videoTime is still 0)
+                    let seekTarget = 0;
+                    for (let i = 0; i < 40; i++) {
+                        try {
+                            const s = await player.getState();
+                            if (s.videoDuration > 0 && s.videoTime > 0) {
+                                seekTarget = s.videoDuration / 2;
+                                await player.seek(seekTarget);
+                                break; // Seek issued — move on to confirmation loop
+                            }
+                        } catch (e) { }
+                        await delay(250);
+                    }
+
+                    if (seekTarget === 0) return 'Timeout: video never started playing';
+
+                    // ── Post-seek confirmation ──────────────────────────────────────────
+                    // Poll for up to 3s (12 × 250ms) to confirm videoTime reached the target.
+                    // If confirmed early → only wait 1.5s extra for frame to render.
+                    // If not confirmed in 3s → just take the screenshot anyway (balanced fallback).
+                    for (let i = 0; i < 12; i++) {
+                        try {
+                            const s = await player.getState();
+                            if (Math.abs(s.videoTime - seekTarget) < 3) {
+                                await delay(1500); // Frame render buffer
+                                return 'Seeked and Buffered';
+                            }
+                        } catch (e) { }
+                        await delay(250);
+                    }
+
+                    // Seek not confirmed in time — wait a flat 2s and take screenshot anyway
+                    await delay(2000);
+                    return 'Seeked (unconfirmed) — taking screenshot anyway';
+                }
+            });
+
+            // Take the screenshot now that the script has finished its delay
+            const screenshot = await chrome.tabs.captureVisibleTab(null, { format: 'png', quality: 100 });
+            const overlayBlob = await embedTextOnImage(screenshot, sourceUrl);
+
+            // ⬇️ TEMPORARY: Download the screenshot to verify what frame is being captured ⬇️
+            // const reader = new FileReader();
+            // reader.onloadend = () => {
+            //     chrome.downloads.download({
+            //         url: reader.result,
+            //         filename: `dailymotion_simple_screenshot_${Date.now()}.jpg`
+            //     });
+            // };
+            // reader.readAsDataURL(overlayBlob);
+
+            return overlayBlob;
+
+        } catch (err) {
+            console.error('❌ Dailymotion simple capture failed:', err);
+            return null;
+        } finally {
+            setCurrentTabId?.(null);
+            await chrome.tabs.remove(tab.id);
+        }
+    }
+
     // ── Instagram / Facebook / TikTok / Twitter ───────────────────────
+
     if (platform === 'facebook' || platform === 'instagram' || platform === 'tiktok' || platform === 'twitter') {
         console.log(`🎬 Capturing mid-frame screenshot for ${platform} video:`, sourceUrl);
         try {
             await chrome.scripting.executeScript({
                 target: { tabId: tab.id },
-                func: async () => {
+                func: async (currentPlatform) => {
                     const delay = (ms) => new Promise(res => setTimeout(res, ms));
                     await new Promise(resolve => {
                         if (document.readyState === 'complete' || document.readyState === 'interactive') resolve();
                         else document.addEventListener('DOMContentLoaded', resolve, { once: true });
                     });
-                    await delay(500);
+
+                    if (currentPlatform === 'twitter') {
+                        // Twitter dynamically loads content, wait up to 8 seconds for an article (tweet) to appear
+                        let waited = 0;
+                        while (!document.querySelector('article') && waited < 8000) {
+                            await delay(500);
+                            waited += 500;
+                        }
+                        // Give it an extra second to render any images/media inside the tweet
+                        await delay(1000);
+                    } else {
+                        await delay(500);
+                    }
+
                     if (document.body.innerText.includes('unavailable') || document.body.innerText.includes("isn't available")) return 'Dead';
                     const video = document.querySelector('video');
                     if (video) video.muted = true;
                     await delay(300);
                     return 'Ready';
-                }
+                },
+                args: [platform]
             });
 
             const screenshot = await chrome.tabs.captureVisibleTab(null, { format: 'png', quality: 100 });
@@ -368,15 +486,15 @@ export async function uploadBatch(batchScreenshots, platform, formData = {}) {
         }
 
         // ── Parse per-URL success/failure from server response ─────────────────
-        const successUrls = (parsed?.successData || []).map(d => d.sourceURL || d.videoUrl || d.videoURL).filter(Boolean);
+        const successUrls = (parsed?.successData || []).map(d => d.sourceURL || d.videoUrl || d.videoURL || d.source_url_link).filter(Boolean);
         const failureDetails = (parsed?.failureData || []).map(d => ({
-            url: d.sourceURL || d.videoUrl || d.videoURL || 'Unknown URL',
+            url: d.sourceURL || d.videoUrl || d.videoURL || d.source_url_link || 'Unknown URL',
             reason: d.reason || 'Unknown reason'
         }));
 
         console.log(`✅ Server accepted ${parsed?.successCount ?? 0} | ❌ Rejected ${parsed?.failureCount ?? 0}`);
         if (failureDetails.length) {
-            console.warn('❌ Failed URLs from server:', failureDetails);
+            console.warn('❌ Failed URLs from server     :', failureDetails);
         }
 
         return { ok: true, successUrls, failureDetails };
