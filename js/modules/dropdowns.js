@@ -19,16 +19,17 @@ const dropdownStates = {};
 // Store selected IDs for each dropdown type
 // Used to track what user has selected and for saving defaults
 const selectedValues = {
-  client: null,        // Selected client ID
-  asset: null,         // Selected asset ID  
-  tvChannel: null,     // Selected TV channel ID
+  client: null,
+  asset: null,
+  tvChannel: null,
   searchEngine: null,
-  country: null,       // Selected country ID
-  audioLanguage: [],   // Selected language ID (Always Array)
-  infringement: null,  // Selected infringement type ID
-  clientShare: null,   // Selected client share (yes/no)
+  country: null,         // Reporting country (Social / Sports)
+  sellerCountry: null,   // Seller's country (Marketplace only)
+  audioLanguage: [],     // Always Array (multi-select)
+  infringement: null,
+  clientShare: null,
   qualityOfPrint: null,
-  subtitleLanguage: [], // Multi-select for subtitle language
+  subtitleLanguage: [], // Always Array (multi-select)
 };
 
 /**
@@ -38,19 +39,18 @@ const selectedValues = {
 export function loadDropdownData(data) {
   console.log("Loading dropdown data...");
 
-  // Populate each dropdown with its corresponding data
-  // Uses 'id' as value and 'name' as display text
   populateDropdown(DROPDOWN_TYPES.CLIENT, data.clients || [], 'id', 'name');
   populateDropdown(DROPDOWN_TYPES.SEARCH_ENGINE, data.searchengines || [], 'id', 'name');
   populateDropdown(DROPDOWN_TYPES.TV_CHANNELS, data.channels || [], 'id', 'name');
   populateDropdown(DROPDOWN_TYPES.COUNTRY, data.countries || [], 'id', 'name');
+  // Seller Country reuses the same countries list but is a separate dropdown for Marketplace
+  populateDropdown(DROPDOWN_TYPES.SELLER_COUNTRY, data.countries || [], 'id', 'name');
   populateDropdown(DROPDOWN_TYPES.INFRINGEMENT, data.infringementtypes || [], 'id', 'name');
   populateDropdown(DROPDOWN_TYPES.AUDIO_LANGUAGE, data.languages || [], 'id', 'name');
   populateDropdown(DROPDOWN_TYPES.WEBSITE_LANGUAGE, data.languages || [], 'id', 'name');
   populateDropdown(DROPDOWN_TYPES.PRINT_QUALITY, data.qualityofprints || [], 'id', 'name');
   populateDropdown(DROPDOWN_TYPES.SUBTITLE_LANGUAGE, data.languages || [], 'id', 'name');
 
-  // Client share is hardcoded as it's just Yes/No
   populateDropdown(DROPDOWN_TYPES.CLIENT_SHARE, [
     { id: 'yes', name: 'Yes' },
     { id: 'no', name: 'No' }
@@ -228,8 +228,16 @@ async function selectDropdownItem(type, id, label) {
 
   // Update global selected values
   if (type === DROPDOWN_TYPES.AUDIO_LANGUAGE) {
-    selectedValues[type] = [id]; // Always store as array
+    selectedValues[type] = [id]; // Always store as array (even in single-select mode)
     console.log(`Selected ${type} (Single-Array): ${label} (ID: ${id})`);
+
+    // On non-Sports platforms, audio language is single-select — no chips should show.
+    // Remove any stale chips from the DOM (e.g. leftover from a previous Sports session).
+    if (!isSportsPlatform(getCurrentPlatform())) {
+      document.querySelectorAll(
+        `#mandatory-chips-container .chip-${type}, #non-mandatory-chips-container .chip-${type}`
+      ).forEach(el => el.remove());
+    }
   } else {
     selectedValues[type] = id;
     console.log(`Selected ${type}: ${label} (ID: ${id})`);
@@ -237,11 +245,8 @@ async function selectDropdownItem(type, id, label) {
 
   // Handle special cases
   if (type === DROPDOWN_TYPES.CLIENT) {
-    // const isNagraClient = await checkIsNagraClient(id);
-    // console.log("🗂 Is Nagra Client:", isNagraClient);
     updateDDLIndex1Requirement(id);
     handleClientSelection(id, false);
-
   }
 
   // Update button visibility when selections change
@@ -296,101 +301,11 @@ function populateDropdown(type, items, valueField, labelField) {
   state.itemsContainer.innerHTML = html;
 }
 
-/**
- * Auto-select Website Language based on scraped text
- * Uses fuzzy matching and Intl.DisplayNames
- */
-export function autoSelectWebsiteLanguage(scrapedInput) {
-  if (!scrapedInput) return false;
-
-  const type = DROPDOWN_TYPES.WEBSITE_LANGUAGE;
-  const state = dropdownStates[type];
-
-  if (!state || !state.items || state.items.length === 0) {
-    console.warn("Website Language dropdown not ready or empty");
-    return false;
-  }
-
-  console.log(`🔍 [Language Method] Auto-selecting for input: "${scrapedInput}"`);
-
-  // 1. Normalize Input
-  let searchTerms = [scrapedInput.toLowerCase()];
-
-  // Try to convert code to full name (e.g., "pt-BR" -> "Portuguese (Brazil)")
-  try {
-    if (typeof Intl?.DisplayNames === 'function') {
-      const dn = new Intl.DisplayNames(['en'], { type: 'language' });
-      const fullName = dn.of(scrapedInput);
-      console.log(`   ➜ Intl Converted "${scrapedInput}" to name: "${fullName}"`);
-
-      if (fullName && fullName.toLowerCase() !== searchTerms[0]) {
-        searchTerms.push(fullName.toLowerCase());
-
-        // Also add base name (e.g., "Portuguese" from "Portuguese (Brazil)")
-        if (fullName.includes("(") || fullName.includes("-")) {
-          // Split by common separators and take first part
-          const baseName = fullName.split(/[(-]/)[0].trim().toLowerCase();
-          console.log(`   ➜ Extracted base name: "${baseName}"`);
-          if (baseName && baseName !== searchTerms[0]) {
-            searchTerms.push(baseName);
-          }
-        }
-      }
-    }
-  } catch (e) {
-    console.log("   ⚠️ Intl conversion failed, using raw input only", e);
-  }
-
-  console.log("   📋 Generated Search Terms:", searchTerms);
-  console.log(`   📋 Checking against ${state.items.length} dropdown items...`);
-
-  // 2. Find Match
-  let match = null;
-
-  // Iterate safely through stored items
-  for (const term of searchTerms) {
-    console.log(`   🔎 Trying to match term: "${term}"`);
-
-    // Strategy A: Exact Name Match
-    match = state.items.find(item => item.name.toLowerCase() === term);
-    if (match) {
-      console.log(`     ✅ Exact match found: "${match.name}" (ID: ${match.id})`);
-      break;
-    }
-
-    // Strategy B: Item "starts with" term (e.g. term "Portuguese" matches "Portuguese (Brazil)")
-    match = state.items.find(item => item.name.toLowerCase().startsWith(term));
-    if (match) {
-      console.log(`     ✅ 'Starts with' match found: "${match.name}" (ID: ${match.id})`);
-      break;
-    }
-
-    // Strategy C: Term contains item name (e.g. "English (US)" matches "English")
-    match = state.items.find(item => term.includes(item.name.toLowerCase()));
-    if (match) {
-      console.log(`     ✅ 'Contains' match found: "${match.name}" (ID: ${match.id})`);
-      break;
-    }
-  }
-
-  // 3. Select logic
-  if (match) {
-    console.log(`   🎯 FINAL SELECTION: ${match.name}`);
-    setDropdownSelection(type, match.id, match.name);
-    selectedValues[type] = match.id; // Update global store
-    return true;
-  } else {
-    console.warn(`   ❌ No matching language found for: ${scrapedInput}`);
-    // Optional: Set input value to show what was found (readonly might block this, but we can try)
-    // state.input.value = scrapedInput + " (Unknown)";
-    return false;
-  }
-}
 
 /**
  * Clear dropdown selection and reset to empty state
  */
-function clearDropdownSelection(type) {
+export function clearDropdownSelection(type) {
   const state = dropdownStates[type];
   if (!state) return;
 
@@ -408,13 +323,10 @@ function clearDropdownSelection(type) {
     const selectedItems = state.itemsContainer.querySelectorAll('.dropdown-item.selected');
     selectedItems.forEach(el => el.classList.remove('selected'));
 
-    // Only render chips for multi-select capable ones IF needed, 
-    // but for single-mode Audio, we rely on standard UI (cleared input).
-    // If we are in 'default' mode for Audio, chips might be relevant depending on previous logic.
-    // However, clearDropdownSelection typically wipes everything.
-
-    if (type === DROPDOWN_TYPES.SUBTITLE_LANGUAGE ||
-      (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && (isSportsPlatform(getCurrentPlatform())))) {
+    // Always call renderSelectedLanguageChips when clearing audioLanguage.
+    // Since selectedValues[type] is [] at this point, it will only remove old chips
+    // from the DOM without adding new ones — works correctly on both Sports and Social.
+    if (type === DROPDOWN_TYPES.SUBTITLE_LANGUAGE || type === DROPDOWN_TYPES.AUDIO_LANGUAGE) {
       renderSelectedLanguageChips(type);
     }
   } else {
@@ -435,7 +347,6 @@ function clearDropdownSelection(type) {
   }
 
   updateDropdownLabelState(type);
-  // selectedValues[type] = null; // Handled above
 }
 
 /**
@@ -481,9 +392,6 @@ function showAllDropdownItems(type) {
   });
 }
 
-/**
- * Update dropdown label and styling state
- */
 /**
  * Update dropdown label and styling state
  */
@@ -551,7 +459,7 @@ async function handleClientSelection(clientId, isSelected = false) {
     // changing cursor style and placeholder when waiting for assets
     if (assetState && assetState.searchBox) {
       assetState.searchBox.placeholder = "Loading assets...";
-      assetState.searchBox.style = "cursor:not-allowed";
+      assetState.searchBox.style.cursor = "not-allowed";
     }
     const result = await fetchAssets(clientId);
 
@@ -569,7 +477,7 @@ async function handleClientSelection(clientId, isSelected = false) {
         // changing cursor style and placeholder when no assets found 
         if (assetState && assetState.searchBox) {
           assetState.searchBox.placeholder = "No assets found";
-          assetState.searchBox.style = "cursor:not-allowed";
+          assetState.searchBox.style.cursor = "not-allowed";
         }
         console.log("No assets found for this client");
       }
@@ -577,7 +485,7 @@ async function handleClientSelection(clientId, isSelected = false) {
       // changing cursor style and placeholder when not able to fetch assets
       if (assetState && assetState.searchBox) {
         assetState.searchBox.placeholder = "Not able to fetch assets";
-        assetState.searchBox.style = "cursor:not-allowed";
+        assetState.searchBox.style.cursor = "not-allowed";
       }
       displayLoadingErrorMessage("Failed to fetch assets , check mediascan", 3000);
       console.error("Failed to fetch assets:", result.error);
@@ -595,96 +503,34 @@ export function getSelectedValue(type) {
 }
 
 /**
- * Clear language selections (audio and subtitle)
- * Used when switching platforms to reset language state
- */
-export function clearLanguageSelections() {
-  // Reset audio language array
-  selectedValues[DROPDOWN_TYPES.AUDIO_LANGUAGE] = [];
-
-  // Reset subtitle language array
-  selectedValues[DROPDOWN_TYPES.SUBTITLE_LANGUAGE] = [];
-
-  console.log("🗑️ Language selectedValues cleared");
-}
-
-/**
- * Clear ALL language chip UI elements and reset language dropdown selections.
- *
- * This is called when the user switches between platforms (e.g. YouTube → VOD)
- * to prevent language chips from the previous session persisting into the new one.
- *
- * It does three things:
- *  1. Resets the underlying selectedValues state via clearLanguageSelections()
- *  2. Clears the chip DOM elements from both the mandatory and non-mandatory containers
- *  3. Resets the audio and subtitle dropdown inputs so they appear empty
- */
-export function clearAllLanguageChips() {
-  // Step 1: Reset internal selectedValues state for audio + subtitle languages
-  clearLanguageSelections();
-
-  // Step 2: Remove all rendered chip elements from the mandatory chips container
-  const mandatoryContainer = document.getElementById('mandatory-chips-container');
-  if (mandatoryContainer) {
-    mandatoryContainer.innerHTML = '';
-  }
-
-  // Step 3: Remove all rendered chip elements from the non-mandatory chips container
-  const nonMandatoryContainer = document.getElementById('non-mandatory-chips-container');
-  if (nonMandatoryContainer) {
-    nonMandatoryContainer.innerHTML = '';
-  }
-
-  // Step 4: Reset audio language dropdown input to empty (removes selected value display)
-  const audioLangInput = document.querySelector('[data-dropdown="audioLanguage"] .dropdown-input');
-  if (audioLangInput) {
-    audioLangInput.value = '';
-    audioLangInput.removeAttribute('data-value');
-
-    // Also remove the 'selected' CSS class from all audio language items so
-    // the dropdown list doesn't still show them as checked after clearing
-    const audioItems = document.querySelectorAll('[data-dropdown="audioLanguage"] .dropdown-item.selected');
-    audioItems.forEach(item => item.classList.remove('selected'));
-  }
-
-  // Step 5: Reset subtitle language dropdown input to empty
-  const subtitleLangInput = document.querySelector('[data-dropdown="subtitleLanguage"] .dropdown-input');
-  if (subtitleLangInput) {
-    subtitleLangInput.value = '';
-    subtitleLangInput.removeAttribute('data-value');
-
-    // Remove selected state from all subtitle language items
-    const subtitleItems = document.querySelectorAll('[data-dropdown="subtitleLanguage"] .dropdown-item.selected');
-    subtitleItems.forEach(item => item.classList.remove('selected'));
-  }
-
-  console.log("🗑️ All language chips and dropdown selections cleared");
-}
-
-/**
- * Restore the saved default audio language after a tab/url change.
- * Subtitle language is intentionally left blank on every tab change.
+ * Restore the saved audio language default after a scan clears the form.
+ * Always restores exactly 1 language (the saved default) regardless of platform.
+ * On Sports: renders as a chip. On Social/Marketplace: shows in the input field.
  */
 export async function restoreAudioLanguageDefault() {
   const saved = await loadDropdownDefaults();
   const id = saved?.ids?.[DROPDOWN_TYPES.AUDIO_LANGUAGE];
   const label = saved?.labels?.[DROPDOWN_TYPES.AUDIO_LANGUAGE];
-  if (!id || !label) return; // no default saved — stay blank
 
+  if (!id || !label) return; // no default saved — leave blank
+
+  // Set the dropdown input and internal state
   setDropdownSelection(DROPDOWN_TYPES.AUDIO_LANGUAGE, id, label);
   selectedValues[DROPDOWN_TYPES.AUDIO_LANGUAGE] = [id];
 
   // Mark the item as checked in the dropdown list
-  const item = dropdownStates[DROPDOWN_TYPES.AUDIO_LANGUAGE]?.itemsContainer?.querySelector(`[data-value="${id}"]`);
+  const item = dropdownStates[DROPDOWN_TYPES.AUDIO_LANGUAGE]
+    ?.itemsContainer?.querySelector(`[data-value="${id}"]`);
   if (item) item.classList.add('selected');
 
-  // Only render chips on sports platforms (multi-select).
-  // On social/single-select platforms the value is already shown in the input field.
+  // On Sports: render as a chip (multi-select mode). On Social: the input field is enough.
   if (isSportsPlatform(getCurrentPlatform())) {
     renderSelectedLanguageChips(DROPDOWN_TYPES.AUDIO_LANGUAGE);
   }
+
   console.log(`🔁 Audio language default restored: ${label}`);
 }
+
 
 /**
  * Initialize default values functionality  for dropdowns
@@ -926,4 +772,38 @@ function removeLanguageSelection(type, id) {
     renderSelectedLanguageChips(type);
   }
 }
+
+/**
+ * Auto-select any dropdown by fuzzy-matching a scraped text value.
+ * Tries exact match first, then starts-with / contains.
+ * @param {string} type - The dropdown type key (e.g. DROPDOWN_TYPES.SELLER_COUNTRY)
+ * @param {string} scrapedName - The raw text to match against dropdown options
+ */
+export async function autoSelectDropdownByName(type, scrapedName) {
+  if (!scrapedName) return false;
+
+  const state = dropdownStates[type];
+  if (!state || !state.items?.length) {
+    console.warn(`[Auto-Select] Dropdown "${type}" not ready or empty`);
+    return false;
+  }
+
+  const search = scrapedName.trim().toLowerCase();
+
+  // 1. Exact match, 2. starts-with, 3. contains
+  const match =
+    state.items.find(i => i.name.toLowerCase() === search) ||
+    state.items.find(i => i.name.toLowerCase().startsWith(search)) ||
+    state.items.find(i => search.startsWith(i.name.toLowerCase()));
+
+  if (match) {
+    console.log(`[Auto-Select] "${type}" → matched "${match.name}" (ID: ${match.id})`);
+    await selectDropdownItem(type, match.id, match.name);
+    return true;
+  }
+
+  console.warn(`[Auto-Select] "${type}" → no match for "${scrapedName}"`);
+  return false;
+}
+
 

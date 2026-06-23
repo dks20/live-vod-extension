@@ -23,6 +23,7 @@ import {
     getCurrentPlatform,
     isSportsPlatform,
     isSocialPlatform,
+    isMarketplacePlatform,
     getScreenshot,
     setCapturedScreenshot,
     MAX_VIDEO_DURATION,
@@ -92,6 +93,12 @@ export async function refreshScreenshot() {
             // Social platform: just the source URL and timestamp
             overlayText = [
                 `Source Url: ${document.getElementById("currentInfringingUrlInput")?.value || ""}`,
+                `Captured: ${timestamp}`
+            ].filter(Boolean).join("\n");
+        } else if (isMarketplacePlatform(getCurrentPlatform())) {
+            // Marketplace platform: listing URL and timestamp
+            overlayText = [
+                `Listing Url: ${document.getElementById("currentInfringingUrlInput")?.value || ""}`,
                 `Captured: ${timestamp}`
             ].filter(Boolean).join("\n");
         } else {

@@ -52,5 +52,11 @@
       "all_frames": true
     }
   ],
-  "action": {}
+  "action": {},
+  "web_accessible_resources": [
+    {
+      "resources": ["scrapers/marketplace-selectors.json"],
+      "matches": ["<all_urls>"]
+    }
+  ]
 }

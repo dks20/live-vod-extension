@@ -37,6 +37,20 @@ export const PLATFORM_REGISTRY = {
         requiredFields: ['userId', 'clientId', 'assetId', 'countryId', 'audioLanguageId', 'infringementId', 'clientShare', 'keyword'],
         hiddenFields: ['searchEngine']
     },
+    facebook_marketplace: {
+        id: 'facebook_marketplace',
+        category: 'marketplace',
+        urlRegex: /^https?:\/\/(www\.)?facebook\.com\/marketplace\/?.*$/,
+
+        urlExtractionRegex: /(?:https?:\/\/)?(?:www\.)?facebook\.com\/marketplace\/item\/(\d+)/g,
+        normalizeUrlMatch: (m) => {
+            return m[0].endsWith("/") ? m[0] : m[0] + "/";
+        },
+
+        supportsAutoScreenshot: true,
+        requiredFields: ['userId', 'clientId', 'assetId', 'infringementId', 'keyword', 'sellerName', 'shopUrl', 'listingPrice', 'listingCurrency'],
+        hiddenFields: []
+    },
     facebook: {
         id: 'facebook',
         category: 'social',
@@ -49,9 +63,36 @@ export const PLATFORM_REGISTRY = {
         },
 
         supportsAutoScreenshot: true,
-        // Facebook explicitly requires qualityOfPrintId
         requiredFields: ['userId', 'clientId', 'assetId', 'countryId', 'audioLanguageId', 'infringementId', 'clientShare', 'keyword', 'qualityOfPrintId'],
         hiddenFields: ['searchEngine']
+    },
+    ebay: {
+        id: 'ebay',
+        category: 'marketplace',
+        urlRegex: /^https?:\/\/(www\.)?ebay\.com\/itm\/.*$/,
+
+        urlExtractionRegex: /(?:https?:\/\/)?(?:www\.)?ebay\.com\/itm\/(\d+)/g,
+        normalizeUrlMatch: (m) => {
+            return m[0].endsWith("/") ? m[0] : m[0] + "/";
+        },
+
+        supportsAutoScreenshot: true,
+        requiredFields: ['userId', 'clientId', 'assetId', 'infringementId', 'keyword', 'sellerName', 'shopUrl', 'listingPrice', 'listingCurrency'],
+        hiddenFields: []
+    },
+    amazon: {
+        id: 'amazon',
+        category: 'marketplace',
+        urlRegex: /^https?:\/\/(www\.)?amazon\.(com|in|co\.uk)\/.*$/,
+
+        urlExtractionRegex: /(?:https?:\/\/)?(?:www\.)?amazon\.(?:com|in|co\.uk)\/(?:gp\/product|dp)\/([A-Z0-9]{10})/g,
+        normalizeUrlMatch: (m) => {
+            return `https://www.amazon.com/dp/${m[1]}/`;
+        },
+
+        supportsAutoScreenshot: true,
+        requiredFields: ['userId', 'clientId', 'assetId', 'infringementId', 'keyword', 'sellerName', 'shopUrl', 'listingPrice', 'listingCurrency'],
+        hiddenFields: []
     },
     instagram: {
         id: 'instagram',
@@ -127,44 +168,149 @@ export const PLATFORM_REGISTRY = {
     }
 };
 
-// --- Dynamically Derived Variables ---
-export const PLATFORMS = Object.keys(PLATFORM_REGISTRY).reduce((acc, key) => {
-    acc[key.toUpperCase()] = key;
-    return acc;
-}, {});
+// Dynamically generate ui properties for all platform definitions
+Object.entries(PLATFORM_REGISTRY).forEach(([id, config]) => {
+    if (config.category === 'social') {
+        const hidden = config.hiddenFields || [];
+        const required = config.requiredFields || [];
 
-export const SOCIAL_PLATFORMS = Object.values(PLATFORM_REGISTRY)
-    .filter(p => p.category === 'social')
-    .map(p => p.id);
+        config.ui = {
+            showLiveVodContainer: false,
+            showBatchUrlSection: true,
+            showScreenshotSection: false,
+            showGetUrlsBtn: false,
+            showRecordBtn: false,
+            showTextInputParents: false,
+            showMarketplaceFields: false,
+            urlInputLabel: 'Source URL',
+            submitButtonText: 'Send all to Mediascan',
+            dropdowns: {
+                client: [true, true],
+                asset: [true, true],
+                country: [true, true],
+                audioLanguage: [true, true],
+                infringement: [true, true],
+                clientShare: [true, true],
+                searchEngine: [false, false],
+                websiteLanguage: [false, false],
+                tvChannel: [!hidden.includes('tvChannel'), required.includes('tvChannelId')],
+                subtitleLanguage: [!hidden.includes('subtitleLanguage'), required.includes('subtitleLanguageId')],
+                qualityOfPrint: [!hidden.includes('qualityOfPrint'), required.includes('qualityOfPrintId')]
+            }
+        };
+    } else if (config.category === 'marketplace') {
+        config.ui = {
+            showLiveVodContainer: false,
+            showBatchUrlSection: false,
+            showScreenshotSection: true,
+            showGetUrlsBtn: false,
+            showRecordBtn: false,
+            showTextInputParents: false,
+            showMarketplaceFields: true,
+            urlInputLabel: 'Listing URL',
+            submitButtonText: 'Send to Mediascan',
+            dropdowns: {
+                client: [true, true],
+                asset: [true, true],
+                country: [false, false],       // Not used on marketplace
+                sellerCountry: [true, false],  // Marketplace-specific seller country
+                audioLanguage: [false, false],
+                infringement: [true, true],
+                clientShare: [true, false],
+                searchEngine: [false, false],
+                websiteLanguage: [false, false],
+                tvChannel: [false, false],
+                subtitleLanguage: [false, false],
+                qualityOfPrint: [true, false]
+            }
+        };
+    } else {
+        // sports (vod / live)
+        const isLive = id === 'live';
+        config.ui = {
+            showLiveVodContainer: true,
+            showBatchUrlSection: false,
+            showScreenshotSection: true,
+            showGetUrlsBtn: true,
+            showRecordBtn: isLive,
+            showTextInputParents: true,
+            showMarketplaceFields: false,
+            urlInputLabel: 'Linking URL',
+            submitButtonText: 'Send to Mediascan',
+            dropdowns: {
+                client: [true, true],
+                asset: [true, true],
+                country: [true, true],
+                audioLanguage: [true, true],
+                infringement: [true, true],
+                clientShare: [true, true],
+                searchEngine: [true, true],
+                websiteLanguage: [true, false],
+                tvChannel: [true, isLive],
+                subtitleLanguage: [false, false],
+                qualityOfPrint: [true, false]
+            }
+        };
+    }
+});
 
-export const SPORTS_PLATFORMS = Object.values(PLATFORM_REGISTRY)
-    .filter(p => p.category === 'sports')
-    .map(p => p.id);
+// --- Platforms Constants ---
+export const PLATFORMS = {
+    YOUTUBE: 'youtube',
+    FACEBOOK: 'facebook',
+    FACEBOOK_MARKETPLACE: 'facebook_marketplace',
+    EBAY: 'ebay',
+    AMAZON: 'amazon',
+    INSTAGRAM: 'instagram',
+    TIKTOK: 'tiktok',
+    DAILYMOTION: 'dailymotion',
+    TWITTER: 'twitter',
+    VOD: 'vod',
+    LIVE: 'live'
+};
+
+export const SOCIAL_PLATFORMS = Object.keys(PLATFORM_REGISTRY).filter(id => PLATFORM_REGISTRY[id].category === 'social');
+export const SPORTS_PLATFORMS = Object.keys(PLATFORM_REGISTRY).filter(id => PLATFORM_REGISTRY[id].category === 'sports');
+export const MARKETPLACE_PLATFORMS = Object.keys(PLATFORM_REGISTRY).filter(id => PLATFORM_REGISTRY[id].category === 'marketplace');
+
 
 
 // --- Helper Methods ---
 
-export const getPlatformConfig = (platformId) => {
-    return PLATFORM_REGISTRY[platformId] || PLATFORM_REGISTRY[PLATFORMS.VOD];
-};
+// Returns the platform configuration object, falling back to VOD config if not found
+export function getPlatformConfig(platformId) {
+    return PLATFORM_REGISTRY[platformId] || PLATFORM_REGISTRY.vod;
+}
 
-export const isSocialPlatform = (platformId) => {
-    return getPlatformConfig(platformId).category === 'social';
-};
+// Check if a platform belongs to social category
+export function isSocialPlatform(platformId) {
+    const config = getPlatformConfig(platformId);
+    return config.category === 'social';
+}
 
-export const isSportsPlatform = (platformId) => {
-    return getPlatformConfig(platformId).category === 'sports';
-};
+// Check if a platform belongs to sports category
+export function isSportsPlatform(platformId) {
+    const config = getPlatformConfig(platformId);
+    return config.category === 'sports';
+}
 
-export const identifyPlatformFromUrl = (url) => {
+// Check if a platform belongs to marketplace category
+export function isMarketplacePlatform(platformId) {
+    const config = getPlatformConfig(platformId);
+    return config.category === 'marketplace';
+}
+
+// Scans an active URL to see if it matches any registered social or marketplace platforms
+export function identifyPlatformFromUrl(url) {
     if (!url) return PLATFORMS.VOD;
 
-    // Look through the registry for a matching regex (excluding catch-alls like VOD/LIVE)
+    // Check matches for social and marketplace platforms (order matters: more specific first)
     for (const [id, config] of Object.entries(PLATFORM_REGISTRY)) {
-        if (config.category === 'social' && config.urlRegex.test(url)) {
+        if ((config.category === 'social' || config.category === 'marketplace') && config.urlRegex.test(url)) {
             return id;
         }
     }
-    return PLATFORMS.VOD; // Default fallback
-};
 
+    // Default fallback if no match
+    return PLATFORMS.VOD;
+}

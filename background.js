@@ -226,6 +226,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   }
 });
 
+// detects when user switches tabs or when a new tab is opened and activated
 chrome.tabs.onActivated.addListener(async (activeInfo) => {
   // Safety: stop automation if user manually switches tabs
   if (automationRunning && currentAutomationTabId !== null && activeInfo.tabId !== currentAutomationTabId) {
@@ -260,6 +261,7 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
   }
 });
 
+// detects page page load or url change within the same tab
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   // Skip UI updates while automation is running
   if (automationRunning) return;

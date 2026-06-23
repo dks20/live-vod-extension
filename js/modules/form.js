@@ -21,6 +21,7 @@ import {
     ELEMENT_IDS,
     isSocialPlatform,
     isSportsPlatform,
+    isMarketplacePlatform,
     isToggled,
     getPlatformConfig
 } from '../config.js';
@@ -72,14 +73,18 @@ export function getFormData(platform = 'vod', dependencies = {}) {
         userId,                                                   // Authenticated user ID
         clientId: getSelectedValue('client'),              // Selected client
         assetId: getSelectedValue('asset'),               // Selected asset / title
-        countryId: getSelectedValue('country'),             // Reporting country
         infringementId: getSelectedValue('infringement'),        // Type of infringement
-        audioLanguageId: getSelectedValue('audioLanguage'),       // Audio language(s)
         clientShare: getSelectedValue('clientShare'),         // Rights share (Yes/No)
         keyword: document.getElementById('keywordInput')?.value || '',
         season: document.getElementById('seasonInput')?.value?.trim() || null,
         episode: document.getElementById('episodeInput')?.value?.trim() || null,
     };
+
+    // Marketplace platforms do not require countryId and audioLanguageId
+    if (!isMarketplacePlatform(platform)) {
+        formData.countryId = getSelectedValue('country');
+        formData.audioLanguageId = getSelectedValue('audioLanguage');
+    }
 
     // The current infringing / source URL displayed in the URL input
     const currentInfringingUrl = document.getElementById(ELEMENT_IDS.CURRENT_INFRINGING_URL)?.value || '';
@@ -117,6 +122,26 @@ export function getFormData(platform = 'vod', dependencies = {}) {
             // In Single mode, include the current URL so only one is submitted
             ...(isSingleMode ? { urls: [currentInfringingUrl] } : {}),
             singleSend: isSingleMode,
+        };
+    }
+
+    // ------------------------------------------------------------------
+    // MARKETPLACE PLATFORM FIELDS (Facebook Marketplace / eBay / Amazon)
+    // ------------------------------------------------------------------
+    if (isMarketplacePlatform(platform)) {
+        return {
+            ...formData,
+            singleSend: true, // Marketplace platforms always submit a single URL
+            qualityOfPrintId: getSelectedValue('qualityOfPrint'),
+            infringingUrl: currentInfringingUrl,
+            listingTitle: document.getElementById('listingTitleInput')?.value?.trim() || '',
+            sellerName: document.getElementById('sellerNameInput')?.value?.trim() || '',
+            shopUrl: document.getElementById('shopUrlInput')?.value?.trim() || '',
+            listingPrice: parseFloat(document.getElementById('listingPriceInput')?.value) || 0,
+            listingCurrency: document.getElementById('listingCurrencyInput')?.value?.trim() || '',
+            sellerRating: parseFloat(document.getElementById('sellerRatingInput')?.value) || null,
+            sellerCountryId: getSelectedValue('sellerCountry'), // Uses the marketplace-specific dropdown
+            discount: document.getElementById('discountInput')?.value?.trim() || '',
         };
     }
 

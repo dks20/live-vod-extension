@@ -4,141 +4,121 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Screenshot Capture</title>
+  <title>MediaScan Extension</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 
 <body>
-  <div class="container"
-    style="position: relative; width: 100%; padding: 12px; background-color: rgb(20, 37, 74); border-radius: 12px; box-shadow: 0 4px 30px rgba(0, 0, 0, 0.3); border: 1px solid rgba(255, 255, 255, 0.2);">
+  <!-- Outer wrapper card -->
+  <div class="main-container">
 
-    <div
-      style="position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; border-radius: 10px;  padding: 5px; border: 1px solid #efc774; border-bottom: 2px solid #f0b33e; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); margin-bottom: 10px;">
-      <div
-        style="display: flex; align-items: center; background: #ffffff; border: 1px solid rgba(13, 36, 75, 0.12); border-radius: 8px; padding: 6px 4px;">
-        <img src="icons/ipHouseLogo.png" height="20" width="90" style="margin-bottom: 3px;" />
-        <div
-          style="color: #0d244b; margin-left: 10px; font-size: 1.1rem; font-weight: 700; margin-top: 3px; letter-spacing: 0.01em;">
-          MediaScan Chrome Extension
-        </div>
+    <!-- ── App Header: Logo + Live/VOD toggle ─────────────────────── -->
+    <div class="app-header">
+      <div class="app-logo-wrapper">
+        <img src="icons/ipHouseLogo.png" height="20" width="90" />
+        <span class="app-title">MediaScan Chrome Extension</span>
       </div>
-      <div id="liveVodContainer" style="display: flex; align-items: center; gap: 6px; padding-right: 8px;">
-        <label id="liveVodLabel" style="font-size: 14px; font-weight: 800; color: #ffffff;">VOD</label>
+
+      <!-- Live / VOD mode toggle (hidden on social platforms) -->
+      <div id="liveVodContainer" class="live-vod-toggle">
+        <label id="liveVodLabel" class="live-vod-label">VOD</label>
         <label class="switch">
           <input type="checkbox" id="liveVodToggle">
           <span class="slider"></span>
         </label>
       </div>
-
     </div>
 
-    <!-- Error & Loading Messages -->
-    <div id="error-container" class="alert alert-danger" style="display: none; ">
+    <!-- ── Notification banners (shown/hidden by ui.js) ─────────────── -->
+    <div id="error-container" class="alert alert-danger" style="display:none;">
       <div id="error-div" class="error-content"></div>
       <button id="error-close-btn" class="error-close-btn">
         <img src="icons/close.png" alt="Close">
       </button>
     </div>
-    <div id="loading-container" class="alert alert-primary" style="display: none; ">
+    <div id="loading-container" class="alert alert-primary" style="display:none;">
       <div id="loading-div"></div>
     </div>
-    <!-- Active Streams panel: shown when sessions exist OR platform is LIVE (controlled by capture.js) -->
-    <div id="streamSessionsPanel" style="display: none; margin-bottom: 12px; border-radius: 10px;
-             border: 1px solid rgba(239,199,116,0.35);
-             background: rgba(255,255,255,0.04);
-             padding: 5px 10px;">
 
-      <!-- Panel header -->
-      <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
-        <span style="color:#efc774; font-size:12px; font-weight:700; letter-spacing:0.04em;">
-          ACTIVE STREAMS <span style="font-weight:400; color:#fff">(Upto 3)</span>
+    <!-- ── Active Streams Panel (shown for LIVE platform by capture.js) ── -->
+    <div id="streamSessionsPanel" class="stream-sessions-panel" style="display:none;">
+      <div class="stream-sessions-header">
+        <span class="stream-sessions-title">
+          ACTIVE STREAMS <span class="stream-sessions-subtitle">(Upto 3)</span>
         </span>
-        <button id="addStreamBtn" type="button" style="display:none; align-items:center; gap:5px;
-                 padding:4px 12px; border-radius:16px;
-                 border:1px solid #efc774;
-                 background:transparent; color:#efc774;
-                 font-size:11px; font-weight:700; cursor:pointer;
-                 transition:all 0.2s;">
+        <!-- Add stream button: shown when < 3 sessions are active -->
+        <button id="addStreamBtn" type="button" class="add-stream-btn" style="display:none;">
           + Add Stream
         </button>
       </div>
-
       <!-- Session rows are injected here by capture.js -->
       <div id="sessionList"></div>
-
-      <!-- Upload queue summary -->
-      <div id="uploadQueueInfo" style="margin-top:8px; font-size:11px; font-weight:600;
-               color:#fbbf24; min-height:14px;">
-      </div>
+      <!-- Upload queue summary text -->
+      <div id="uploadQueueInfo" class="upload-queue-info"></div>
     </div>
 
-    <!-- PART 1: Error, Loading & URLs (can be hidden) -->
-    <div id="part1" style="position: relative; z-index: 1; display: none;">
+    <!-- ── Scan Page Screen (Lazy-load view) ── -->
+    <div id="scan-page-section" class="scan-page-card" style="display:none;">
+      <button id="scanPageBtn" class="btn btn-primary scan-btn">Scan Page</button>
+    </div>
 
-      <!-- Get URLs Button row -->
-      <div
-        style="margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
-        <button id="getUrlsBtn" class="btn btn-primary">Get URLs</button>
-        <div id="info"
-          style="font-size: 13px; font-weight: 600; color: #555; text-align: right; max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+    <!-- ── URL Capture Section (sports: Get URLs, Infringing/Source/M3U8 URLs) ── -->
+    <div id="url-capture-section" style="display:none;">
+
+      <!-- Infringing / Linking URL (prefilled from active tab) -->
+      <div id="infringingUrlContainer" class="input-group text-field url-field" style="display:none;">
+        <div class="label-row-with-refresh">
+          <label for="currentInfringingUrlInput" class="user-label">
+            Linking URL<span style="color:red; margin-left:2px;">*</span>
+          </label>
+          <span id="refreshUrlsBtn" class="refresh-icon-btn" style="display:none;"
+            title="Re-scan page and get latest URLs">⟳</span>
         </div>
+        <input type="text" id="currentInfringingUrlInput" class="input" value="Loading..." readonly>
       </div>
 
-      <!-- Infringing URL -->
-      <div id="infringingUrlContainer" class="input-group text-field"
-        style="display: none; margin-top: 14px; position: relative;">
-        <label for="currentInfringingUrlInput" class="user-label" style="font-size: 0.9rem; font-weight: bold;">Linking
-          URL<span style="color: red; margin-left: 2px;">*</span></label>
-        <input type="text" id="currentInfringingUrlInput" class="input" value="Loading..." readonly
-          style="width: 100%;">
-      </div>
-
-      <!-- Source URL -->
-      <div id="sourceUrlContainer" class="input-group text-field" style="display: none; margin-top: 22px;">
-        <label for="currentSourceUrlInput" class="user-label" style="font-size: 0.9rem; font-weight: bold;">Host
-          URL<span style="color: red; margin-left: 2px;">*</span></label>
-        <div style="display: flex; align-items: center;">
-          <div style="flex: 1; position: relative; display: flex; align-items: center;">
-            <textarea id="currentSourceUrlInput" class="input" rows="1" wrap="off" readonly
-              style="width: 100%; padding-right: 30px; resize: vertical; white-space: nowrap; overflow-x: auto; height: auto; min-height: 30px; line-height: 1; padding-top: 12px;">Loading...</textarea>
-
-            <span id="addSourceUrlBtn" title="Add multiple URLs"
-              style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%); cursor: pointer; font-weight: bold; font-size: 22px; color: #0d244b; user-select: none; z-index: 10;">+</span>
+      <!-- Source / Host URL (populated after "Get URLs") -->
+      <div id="sourceUrlContainer" class="input-group text-field url-field" style="display:none;">
+        <label for="currentSourceUrlInput" class="user-label">
+          Host URL<span style="color:red; margin-left:2px;">*</span>
+        </label>
+        <div class="source-url-row">
+          <div class="source-url-input-wrap">
+            <textarea id="currentSourceUrlInput" class="input" rows="1" wrap="off" readonly></textarea>
+            <!-- Plus button to expand multi-URL input -->
+            <span id="addSourceUrlBtn" class="add-url-btn" title="Add multiple URLs">+</span>
           </div>
-          <button id="editSourceUrlBtn" class="btn btn-sm btn-secondary"
-            style="margin-left: 8px; padding: 6px 10px; font-size: 13px; display:none; background: #ff9728; color: #fff; transition: all 0.2s ease; border-radius: 6px;">Edit</button>
+          <button id="editSourceUrlBtn" class="btn btn-sm btn-secondary edit-btn" style="display:none;">Edit</button>
         </div>
-        <div id="extraSourceUrlContainer" style="display: none; margin-top: 6px; align-items: flex-start; gap: 8px;">
+        <!-- Multi-URL paste area (shown when + is clicked) -->
+        <div id="extraSourceUrlContainer" class="extra-url-container" style="display:none;">
           <textarea id="extraSourceUrlsInput" class="input" rows="5" wrap="off"
-            placeholder="Paste multiple source URLs here (one per line)..."
-            style="flex: 1; resize: vertical; white-space: nowrap; overflow-x: auto; font-family: inherit; height: auto;"></textarea>
-          <div id="urlCounter"
-            style="font-size: 18px; font-weight: bold; color: #ff9728; padding-top: 8px; white-space: nowrap; min-width: 20px; text-align: center;">
-            0</div>
+            placeholder="Paste multiple source URLs here (one per line)..."></textarea>
+          <div id="urlCounter" class="url-counter">0</div>
         </div>
       </div>
 
-      <!-- M3U8 URL -->
-      <div id="m3u8UrlContainer" class="input-group text-field"
-        style="display: none; margin-top: 22px; margin-bottom: 8px;">
-        <label for="currentM3u8UrlInput" class="user-label" style="font-size: 0.9rem; font-weight: bold;">CDN / M3u8
-          URL</label>
-        <div style="display: flex; align-items: center; position: relative;">
-          <textarea id="currentM3u8UrlInput" class="input" rows="1" wrap="off" readonly
-            style="flex: 1; resize: vertical; white-space: nowrap; overflow-x: auto; height: auto; min-height: 30px; line-height: 1; padding-top: 12px;">Loading...</textarea>
-          <button id="editM3u8UrlBtn" class="btn btn-sm btn-secondary"
-            style="margin-left: 8px;  padding: 6px 10px; font-size: 13px; display:none; background: #ff9728; color: #fff; transition: all 0.2s ease; border-radius: 6px;">Edit</button>
+      <!-- M3U8 / CDN URL (populated after "Get URLs") -->
+      <div id="m3u8UrlContainer" class="input-group text-field url-field" style="display:none;">
+        <label for="currentM3u8UrlInput" class="user-label">CDN / M3u8 URL</label>
+        <div class="source-url-row">
+          <textarea id="currentM3u8UrlInput" class="input" rows="1" wrap="off" readonly></textarea>
+          <button id="editM3u8UrlBtn" class="btn btn-sm btn-secondary edit-btn" style="display:none;">Edit</button>
         </div>
       </div>
     </div>
 
-    <!-- line -->
-    <div class="line" style=" height: 1px;  width: 100%; background-color: rgba(255,255,255,0.2);"></div>
+    <!-- Divider line between URL section and form section -->
+    <div class="section-divider"></div>
 
-    <!-- PART 2: Dropdowns, Text Fields, Screenshot & Save -->
-    <div id="part2" style="position: relative; z-index: 1; display: none; margin-top: 0px;">
-      <!-- Buttons Top Right -->
-      <div style="display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 10px; margin-top: 2px;">
+    <!-- ── Form Section (dropdowns, text fields, screenshot, submit) ── -->
+    <div id="form-section" style="display:none;">
+
+      <!-- Default preset buttons (top right) -->
+      <div class="default-btn-row">
+        <button id="refreshDropdownsBtn" class="default-action-btn default-action-btn--info" title="Refresh dropdown options from server">
+          ⟳ Refresh Data
+        </button>
         <button id="markDefaultBtn" class="default-action-btn default-action-btn--success" style="display:none;">
           Mark Default
         </button>
@@ -147,11 +127,12 @@
         </button>
       </div>
 
-      <!-- Dropdown Grid -->
+      <!-- Mandatory dropdowns grid -->
       <div class="dropdown-grid" id="dropdown-grid">
+
         <!-- Client -->
         <div class="input-group">
-          <label class="user-label">Client<span style="color: red; margin-left: 2px;">*</span></label>
+          <label class="user-label">Client<span style="color:red; margin-left:2px;">*</span></label>
           <div class="dropdown-container" data-dropdown="client">
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
             <div class="dropdown-caret"></div>
@@ -164,7 +145,7 @@
 
         <!-- Asset -->
         <div class="input-group">
-          <label class="user-label">Asset<span style="color: red; margin-left: 2px;">*</span></label>
+          <label class="user-label">Asset<span style="color:red; margin-left:2px;">*</span></label>
           <div class="dropdown-container" data-dropdown="asset">
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
             <div class="dropdown-caret"></div>
@@ -177,7 +158,7 @@
 
         <!-- Country -->
         <div class="input-group">
-          <label class="user-label">Country<span style="color: red; margin-left: 2px;">*</span></label>
+          <label class="user-label">Country<span style="color:red; margin-left:2px;">*</span></label>
           <div class="dropdown-container" data-dropdown="country">
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
             <div class="dropdown-caret"></div>
@@ -192,7 +173,7 @@
 
         <!-- Search Engine -->
         <div class="input-group">
-          <label class="user-label">Search Engine<span style="color: red; margin-left: 2px;">*</span></label>
+          <label class="user-label">Search Engine<span style="color:red; margin-left:2px;">*</span></label>
           <div class="dropdown-container" data-dropdown="searchEngine">
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
             <div class="dropdown-caret"></div>
@@ -206,7 +187,7 @@
 
         <!-- Infringement Type -->
         <div class="input-group">
-          <label class="user-label">Infringement Type<span style="color: red; margin-left: 2px;">*</span></label>
+          <label class="user-label">Infringement Type<span style="color:red; margin-left:2px;">*</span></label>
           <div class="dropdown-container" data-dropdown="infringement">
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
             <div class="dropdown-caret"></div>
@@ -221,7 +202,7 @@
 
         <!-- Audio Language -->
         <div class="input-group">
-          <label class="user-label">Audio Language<span style="color: red; margin-left: 2px;">*</span></label>
+          <label class="user-label">Audio Language<span style="color:red; margin-left:2px;">*</span></label>
           <div class="dropdown-container" data-dropdown="audioLanguage">
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
             <div class="dropdown-caret"></div>
@@ -236,7 +217,7 @@
 
         <!-- Client Share -->
         <div class="input-group">
-          <label class="user-label">Client Share<span style="color: red; margin-left: 2px;">*</span></label>
+          <label class="user-label">Client Share<span style="color:red; margin-left:2px;">*</span></label>
           <div class="dropdown-container" data-dropdown="clientShare">
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
             <div class="dropdown-caret"></div>
@@ -248,9 +229,9 @@
           </div>
         </div>
 
-        <!-- TV Channel -->
+        <!-- TV Channel (required only for LIVE, hidden for social) -->
         <div class="input-group">
-          <label class="user-label">TV Channel Name<span style="color: red; margin-left: 2px;">*</span></label>
+          <label class="user-label">TV Channel Name<span style="color:red; margin-left:2px;">*</span></label>
           <div class="dropdown-container" data-dropdown="tvChannel">
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
             <div class="dropdown-caret"></div>
@@ -263,23 +244,22 @@
           </div>
         </div>
 
-        <!-- Quality of Print -->
-        <div class="input-group" style="display: none;">
-          <label class="user-label">Print Quality<span style="color: red; margin-left: 2px;">*</span></label>
+        <!-- Print Quality (shown for facebook, tiktok, twitter, dailymotion) -->
+        <div class="input-group" style="display:none;">
+          <label class="user-label">Print Quality<span style="color:red; margin-left:2px;">*</span></label>
           <div class="dropdown-container" data-dropdown="qualityOfPrint">
             <input required type="text" class="input dropdown-input" autocomplete="off" readonly>
             <div class="dropdown-caret"></div>
             <span class="dropdown-clear-btn" style="display:none;">&times;</span>
             <div class="dropdown-content">
-              <div class="search-container"><input type="text" class="search-box"
-                  placeholder="Search quality of print..."></div>
+              <div class="search-container"><input type="text" class="search-box" placeholder="Search quality..."></div>
               <div class="dropdown-items"></div>
             </div>
           </div>
         </div>
 
-        <!-- Subtitle language -->
-        <div class="input-group" style="display: none;">
+        <!-- Subtitle Language (hidden by default, shown per platform config) -->
+        <div class="input-group" style="display:none;">
           <label class="user-label">Subtitle Language</label>
           <div class="dropdown-container" data-dropdown="subtitleLanguage">
             <input type="text" class="input dropdown-input" autocomplete="off" readonly>
@@ -293,6 +273,7 @@
           </div>
         </div>
 
+        <!-- Website Language (shown for sports, hidden for social) -->
         <div class="input-group">
           <label class="user-label">Website Language</label>
           <div class="dropdown-container" data-dropdown="websiteLanguage">
@@ -308,81 +289,142 @@
         </div>
       </div>
 
-      <!-- Chips Container for Mandatory Dropdowns -->
+      <!-- Chips for mandatory dropdowns (rendered by dropdowns.js) -->
       <div id="mandatory-chips-container" class="selected-chips-container"></div>
 
-      <!-- Non Mandatory Section -->
-      <div id="non-mandatory-section" style="display: none; margin-top:5px;">
+      <!-- Non-mandatory dropdowns section (populated dynamically by reorderDropdowns) -->
+      <div id="non-mandatory-section" style="display:none;">
         <h3 class="section-heading"><span>Non Mandatory</span></h3>
-        <div class="dropdown-grid" id="non-mandatory-grid">
-          <!-- Non-mandatory dropdowns will be moved here dynamically -->
-        </div>
-        <!-- Chips Container for Non-Mandatory Dropdowns -->
+        <div class="dropdown-grid" id="non-mandatory-grid"></div>
         <div id="non-mandatory-chips-container" class="selected-chips-container"></div>
       </div>
 
-      <!-- Selected Languages Chips -->
+      <!-- Language chips (multi-select language results) -->
       <div id="selected-languages-container" class="selected-chips-container"></div>
 
-      <!-- Text Fields -->
+      <!-- ── Text Input Fields ──────────────────────────────────── -->
 
-      <div class="input-group text-field" style="margin-top: 12px;">
-        <label class="user-label">Keyword <span style="color: red; margin-right: 4px;">*</span><span
-            class="word-limit">(0 / 50 words)</span></label>
-        <div style="position: relative;">
+      <!-- Keyword (required, 50-word limit) -->
+      <div class="input-group text-field" style="margin-top:12px;">
+        <label class="user-label">
+          Keyword <span style="color:red; margin-right:4px;">*</span>
+          <span class="word-limit">(0 / 50 words)</span>
+        </label>
+        <div style="position:relative;">
           <textarea id="keywordInput" class="input text-input" rows="1"></textarea>
-          <button id="keywordDefaultBtn"
-            style="position: absolute; top: 1px; right: 1px; background: #ff9728; color: #ffffff; padding: 2px 8px; border: none; border-radius: 0 6px 0 6px; cursor: pointer; font-size: 0.75rem; font-weight: 650; display: none; z-index: 10;">
-            ✅ Mark Default
-          </button>
+          <button id="keywordDefaultBtn" class="field-badge-btn" style="display:none;">✅ Mark Default</button>
         </div>
       </div>
 
-      <div style="display: flex; flex-wrap: wrap; gap: 12px;">
-        <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
+      <!-- Season + Episode (side by side) -->
+      <div id="seasonEpisodeRow" class="inline-fields-row">
+        <div class="input-group text-field">
           <label class="user-label">Season <span class="word-limit">(0 / 50 words)</span></label>
           <textarea id="seasonInput" class="input text-input" rows="1"></textarea>
         </div>
-
-        <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
+        <div class="input-group text-field">
           <label class="user-label">Episode <span class="word-limit">(0 / 50 words)</span></label>
           <textarea id="episodeInput" class="input text-input" rows="1"></textarea>
         </div>
       </div>
 
-      <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
+      <!-- Note -->
+      <div class="input-group text-field">
         <label class="user-label">Note <span class="word-limit">(0 / 50 words)</span></label>
         <textarea id="noteInput" class="input text-input" rows="1"></textarea>
       </div>
 
-      <div class="input-group text-field" style="margin-top: 18px; position: relative;">
+      <!-- DDL Index 1 (with auto-extract domain button) -->
+      <div class="input-group text-field" style="position:relative;">
         <label for="ddlInput1" class="user-label">DDL Index 1</label>
-        <input id="ddlInput1" class="input text-input" />
-        <button id="ddlDomainBtn"
-          style="position: absolute; top: 1px; right: 1px; background: #0a4b9c; color: white; padding: 3px 8px; border: none; border-radius: 0 6px 0 6px; cursor: pointer; font-size: 0.7rem; font-weight: 600; display: none; z-index: 10;">
+        <input id="ddlInput1" class="input text-input">
+        <button id="ddlDomainBtn" class="field-badge-btn field-badge-btn--blue" style="display:none;">
           🌐 Extract Domain
         </button>
       </div>
 
-      <div style="display: flex; flex-wrap: wrap; gap: 12px;">
-        <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
+      <!-- DDL Index 2 + 3 (side by side) -->
+      <div class="inline-fields-row">
+        <div class="input-group text-field">
           <label class="user-label">DDL Index 2</label>
-          <input id="ddlInput2" class="input text-input" type="url" />
+          <input id="ddlInput2" class="input text-input" type="url">
         </div>
-
-        <div class="input-group text-field" style="margin-top: 12px; flex: 1;">
+        <div class="input-group text-field">
           <label class="user-label">DDL Index 3</label>
-          <input id="ddlInput3" class="input text-input" type="url" />
+          <input id="ddlInput3" class="input text-input" type="url">
         </div>
       </div>
 
-      <!-- YouTube Container -->
-      <div id="youtube-section" style="margin-top: 10px; width: 100%; display: none;">
+      <!-- Marketplace Fields (Listing Title, Shop URL, Seller Name, Listing Price, Listing Currency, Seller Rating, Seller Country, Discount) -->
+      <div class="dropdown-grid" id="marketplaceFieldsGrid" style="display:none; margin-top: 12px;">
+        <!-- Listing Title -->
+        <div class="input-group text-field" id="listingTitleContainer">
+          <label for="listingTitleInput" class="user-label">Listing Title<span
+              style="color:red; margin-left:2px;">*</span></label>
+          <input id="listingTitleInput" class="input text-input" type="text">
+        </div>
 
-        <!-- Toggle Row -->
+        <!-- Shop URL -->
+        <div class="input-group text-field" id="shopUrlContainer">
+          <label for="shopUrlInput" class="user-label">Shop URL<span
+              style="color:red; margin-left:2px;">*</span></label>
+          <input id="shopUrlInput" class="input text-input" type="url">
+        </div>
+
+        <!-- Seller Name -->
+        <div class="input-group text-field" id="sellerNameContainer">
+          <label for="sellerNameInput" class="user-label">Seller Name<span
+              style="color:red; margin-left:2px;">*</span></label>
+          <input id="sellerNameInput" class="input text-input" type="text">
+        </div>
+        <div class="input-group text-field" id="listingPriceContainer">
+          <label for="listingPriceInput" class="user-label">Listing Price<span
+              style="color:red; margin-left:2px;">*</span></label>
+          <input id="listingPriceInput" class="input text-input" type="number" step="0.01">
+        </div>
+
+        <!-- Listing Currency -->
+        <div class="input-group text-field" id="listingCurrencyContainer">
+          <label for="listingCurrencyInput" class="user-label">Listing Currency<span
+              style="color:red; margin-left:2px;">*</span></label>
+          <input id="listingCurrencyInput" class="input text-input" type="text" placeholder="e.g. USD, EUR">
+        </div>
+
+        <!-- Seller Rating -->
+        <div class="input-group text-field" id="sellerRatingContainer">
+          <label for="sellerRatingInput" class="user-label">Seller Rating</label>
+          <input id="sellerRatingInput" class="input text-input" type="number" step="0.1" placeholder="e.g. 4.5">
+        </div>
+
+        <!-- Seller Country — dedicated dropdown (separate from reporting Country) -->
+        <div class="input-group">
+          <label class="user-label">Seller Country</label>
+          <div class="dropdown-container" data-dropdown="sellerCountry">
+            <input type="text" class="input dropdown-input" autocomplete="off" readonly placeholder="Search country...">
+            <div class="dropdown-caret"></div>
+            <span class="dropdown-clear-btn" style="display:none;">&times;</span>
+            <div class="dropdown-content">
+              <div class="search-container"><input type="text" class="search-box" placeholder="Search countries...">
+              </div>
+              <div class="dropdown-items"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Discount -->
+        <div class="input-group text-field" id="discountContainer">
+          <label for="discountInput" class="user-label">Discount</label>
+          <input id="discountInput" class="input text-input" type="text" placeholder="e.g. 10%, 500 off">
+        </div>
+      </div>
+
+      <!-- ── Social URL Section (shown only for social platforms) ── -->
+      <div id="social-url-section" style="display:none; margin-top:10px;">
+
+        <!-- Toolbar: Validate button + Upload toggle -->
         <div class="toggle-row">
           <button id="validateAndSaveBtn">Validate Data</button>
-          <div style="display: flex; align-items: center; gap: 6px;">
+          <div class="toggle-inline">
             <label id="toggle-label">Upload all</label>
             <label class="switch">
               <input type="checkbox" id="uploadToggle">
@@ -391,31 +433,28 @@
           </div>
         </div>
 
-        <!-- YouTube URL List -->
-        <div class="url-box" id="youtube-url-list" contenteditable="true">
-        </div>
+        <!-- List of saved social URLs (rendered by dom.js) -->
+        <div class="url-box" id="social-url-list" contenteditable="true"></div>
       </div>
 
-
-      <!-- Screenshot -->
-      <div id="screenshotSection" style="margin-top: 10px; width: 100%;">
-        <h3 style="color: #ffffff;">Current Tab Screenshot</h3>
-        <img id="screenshotPreview" style="margin-top: 5px; max-width:100%; display:none;" />
+      <!-- ── Screenshot Preview (sports platforms only) ───────────── -->
+      <div id="screenshotSection" style="margin-top:10px; width:100%;">
+        <h3 class="section-label">Current Tab Screenshot</h3>
+        <img id="screenshotPreview" style="margin-top:5px; max-width:100%; display:none;">
       </div>
 
+      <!-- ── Recorded Video Preview (shown after recording) ──────── -->
       <div id="videoPreviewContainer" style="display:none; margin-top:12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-          <h3 style="margin:0;color: #ffffff;">Recorded Video</h3>
-          <button id="closePreviewBtn" type="button" class="btn btn-sm btn-secondary"
-            style="padding:4px 8px; background: red;">Close</button>
+        <div class="video-preview-header">
+          <h3 class="section-label">Recorded Video</h3>
+          <button id="closePreviewBtn" type="button" class="btn btn-sm btn-secondary close-preview-btn">Close</button>
         </div>
-        <video id="previewVideo" controls
-          style="width:100%; max-height:280px; background:#000; border-radius:6px;"></video>
+        <video id="previewVideo" controls class="video-preview"></video>
       </div>
 
-      <!-- Save Button -->
-      <div style="margin-top: 15px; border-top: 1px solid #e9ecef; padding-top: 12px;">
-        <button class="btn btn-primary" id="sendToMediaScan" style="width: 100%;">Send To Mediascan</button>
+      <!-- ── Submit Button ─────────────────────────────────────────── -->
+      <div class="submit-row">
+        <button class="btn btn-primary" id="sendToMediaScan">Send To Mediascan</button>
       </div>
     </div>
 

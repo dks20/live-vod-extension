@@ -8,7 +8,7 @@
  * - Client-specific validation rules
  */
 
-import { getPlatformConfig, isSocialPlatform, REQUIRED_FORM_FIELDS_FOR_SPORTS, INVALID_SOURCE_URL_VALUES } from '../config.js';
+import { getPlatformConfig, isSocialPlatform, isMarketplacePlatform, REQUIRED_FORM_FIELDS_FOR_SPORTS, INVALID_SOURCE_URL_VALUES } from '../config.js';
 import { checkIsNagraClient } from './storage.js';
 
 /**
@@ -82,12 +82,12 @@ export async function validateFormData(formData, platform = "vod") {
   const missingFields = [];
   const invalidFields = [];
 
-  if (isSocialPlatform(platform)) {
+  if (isSocialPlatform(platform) || isMarketplacePlatform(platform)) {
     console.log(`Validating for ${platform} platform`);
-    
+
     const config = getPlatformConfig(platform);
     const requiredFields = config.requiredFields || [];
-    
+
     for (const field of requiredFields) {
       console.log("--------------", field)
       if (!formData[field] || formData[field].toString().trim() === "") {
@@ -216,21 +216,6 @@ export function setupWordCounterForInput(inputId, maxWords) {
   wordLimitSpan.textContent = `(${initialWords} / ${maxWords} words)`;
 }
 
-/**
- * Validate URL format
- */
-export function validateUrlFormat(url) {
-  if (!url || typeof url !== 'string') {
-    return false;
-  }
-
-  try {
-    new URL(url);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 
 

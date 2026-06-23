@@ -10,7 +10,7 @@
 
 import { convertBase64ToBlob } from './js/utils/storage.js';
 import { updateJob } from './js/utils/storage.js';
-import { isSocialPlatform, API_ENDPOINT } from './js/config.js';
+import { isSocialPlatform, API_ENDPOINT, isMarketplacePlatform } from './js/config.js';
 import { generateFailedUrlsReport, createDownloadSummary } from './js/utils/csvExport.js';
 
 /**
@@ -167,7 +167,7 @@ export async function submitDiscoveryData(formData, screenshotBase64, currentPla
       if (Array.isArray(value)) {
         value.forEach(v => submitData.append(key, v));
       } else {
-        if (value !== null && value !== undefined) {
+        if (value !== null && value !== undefined && value !== "") {
           submitData.append(key, value);
         }
       }
@@ -176,8 +176,12 @@ export async function submitDiscoveryData(formData, screenshotBase64, currentPla
     console.log("📤 Submitting discovery data...", submitData);
     var response = null;
 
-    if (isSocialPlatform(currentPlatform)) {
-      response = await fetch(`https://${API_ENDPOINT}/api/saveURLs/${currentPlatform}`, {
+    if (isSocialPlatform(currentPlatform) || isMarketplacePlatform(currentPlatform)) {
+
+      // For marketplace platforms, map the endpoint parameter to 'marketplace'
+      const endpointPlatform = isMarketplacePlatform(currentPlatform) ? 'marketplace' : currentPlatform;
+
+      response = await fetch(`https://${API_ENDPOINT}/api/saveURLs/${endpointPlatform}`, {
         method: 'POST',
         body: submitData
       });

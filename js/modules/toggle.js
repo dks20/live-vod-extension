@@ -67,8 +67,8 @@ export function resetToggleToBatchMode(messages = {}) {
     }
 
     // Show the URL list — it's hidden in Single mode
-    if (elements.youtubeUrlList) {
-        elements.youtubeUrlList.style.display = 'block';
+    if (elements.socialUrlList) {
+        elements.socialUrlList.style.display = 'block';
     }
 
     // Hide the screenshot section — it's only shown in Single mode
@@ -115,7 +115,7 @@ export function resetToggleToBatchMode(messages = {}) {
  *   @param {Function} callbacks.setButtonState        - Updates button text/color/loading state
  *   @param {Function} callbacks.getAllJobs            - Reads all stored jobs for a platform
  *   @param {Function} callbacks.validateURLs           - Validates URLs against the server
- *   @param {Function} callbacks.populateSimpleUrlList - Re-renders the URL list
+ *   @param {Function} callbacks.populateSocialUrlList - Re-renders the URL list
  *   @param {Function} callbacks.displayUi             - Resets the layout for a platform
  *   @param {Function} callbacks.refreshScreenshot     - Captures a fresh screenshot
  *   @param {Function} callbacks.showError             - Shows an error toast
@@ -134,7 +134,7 @@ export async function setupToggle(activeUrl, callbacks = {}, messages = {}) {
         setButtonState,
         getAllJobs,
         validateURLs,
-        populateSimpleUrlList,
+        populateSocialUrlList,
         displayUi,
         refreshScreenshot,
         showError,
@@ -148,10 +148,10 @@ export async function setupToggle(activeUrl, callbacks = {}, messages = {}) {
         submitSingle = 'Submit Single'
     } = messages;
 
-    const { toggle, toggleLabel, youtubeUrlList, screenshotSection } = elements;
+    const { toggle, toggleLabel, socialUrlList, screenshotSection } = elements;
     const validateAndSaveBtn = document.getElementById('validateAndSaveBtn');
 
-    if (!toggle || !toggleLabel || !youtubeUrlList || !screenshotSection) {
+    if (!toggle || !toggleLabel || !socialUrlList || !screenshotSection) {
         console.warn('⚠️ setupToggle: required toggle elements not found in DOM');
         return;
     }
@@ -207,7 +207,7 @@ export async function setupToggle(activeUrl, callbacks = {}, messages = {}) {
         // Step 5: Refresh the URL list to show updated statuses
         const updatedJobs = await getAllJobs?.(platform) || [];
         console.log('Updated jobs:', updatedJobs);
-        populateSimpleUrlList?.(updatedJobs, platform);
+        populateSocialUrlList?.(updatedJobs, platform);
 
         console.log('✅ Upload success:', response?.data);
         setButtonState?.(validateAndSaveBtn, { text: 'Done!', color: 'green', resetAfter: 2500 });
@@ -226,7 +226,7 @@ export async function setupToggle(activeUrl, callbacks = {}, messages = {}) {
         // Show/hide sections based on mode:
         // - Single mode: screenshot section for one-URL capture
         // - Batch  mode: URL list for bulk submission
-        youtubeUrlList.style.display = isSingle ? 'none' : 'block';
+        socialUrlList.style.display = isSingle ? 'none' : 'block';
         screenshotSection.style.display = isSingle ? 'block' : 'none';
 
         // Hide the Validate & Save button in Single mode (not needed there)
@@ -235,7 +235,7 @@ export async function setupToggle(activeUrl, callbacks = {}, messages = {}) {
         if (isSingle) {
             // ---- Enter Single mode ----
             setToggled(true);
-            document.getElementById(ELEMENT_IDS.PART1).style.display = 'block';
+            document.getElementById(ELEMENT_IDS.URL_CAPTURE_SECTION).style.display = 'block';
 
             // Show submit button with single-URL text
             const submitButton = document.getElementById(ELEMENT_IDS.SEND_TO_MEDIASCAN);
@@ -258,7 +258,7 @@ export async function setupToggle(activeUrl, callbacks = {}, messages = {}) {
             // Reload the URL list from storage
             const urls = await getAllJobs?.(platform) || [];
             console.log(`Batch URLs for ${platform}:`, urls);
-            populateSimpleUrlList?.(urls, platform);
+            populateSocialUrlList?.(urls, platform);
         }
     };
 }

@@ -1,57 +1,73 @@
-/**
- * Sports Extension - Main Popup Logic
- * 
- * This extension helps users submit discovery data to Mediascan:
- * 1. Checks login status and loads dropdown data
- * 2. Scans webpage for iframe URLs and M3U8 streams
- * 3. Captures screenshots with overlay text
- * 4. Validates and submits form data
- * 
- * Main entry point for the extension popup interface
- */
+// ============================================================
+// popup.js — Main entry point for the extension popup.
+//
+// What this file does:
+//  1. Checks if the user is logged in and loads dropdown data.
+//  2. Detects which platform the active tab belongs to and shows the right UI.
+//  3. Handles tab switches so the popup updates automatically.
+//  4. Wires up all button clicks, paste events, and form submission.
+// ============================================================
 
-// ============ ES6 MODULE IMPORTS ============
+
+// ============================================================
+// IMPORTS
+// ============================================================
+
 import { checkLoginStatus, fetchDropdownData, submitDiscoveryData, validateURLs } from './api.js';
-import { ELEMENT_IDS, PLATFORMS, userId, UI_MESSAGES, ERROR_MESSAGES } from './js/config.js';
+
+// All constants, state, and platform helpers come from a single config import
+import {
+  ELEMENT_IDS, PLATFORMS, userId, UI_MESSAGES, ERROR_MESSAGES, DROPDOWN_TYPES,
+  setUserId, getUserId,
+  getCurrentPlatform, setCurrentPlatform,
+  isSocialPlatform, isSportsPlatform, isMarketplacePlatform,
+  isToggled, setToggled,
+  getScreenshot,
+  getCapturedVideo, setCapturedVideo, getAllCapturedVideos,
+  indentifyCurrentPage,
+  getPlatformConfig
+} from './js/config.js';
+
 import {
   displayErrorMessage as showError,
   displaySuccessMessage as showSuccess,
-  displayLoadingErrorMessage as showErrorMessage,
   setButtonState,
   hideLoadingMessage,
-  hideErrorContainer,
-  addTextOverlay
+  hideErrorContainer
 } from './js/utils/ui.js';
+
+import { getCachedLoginData, cacheLoginData, addJob, getAllJobs } from './js/utils/storage.js';
+
 import {
-  getCachedLoginData,
-  cacheLoginData,
-  addJob, getAllJobs
-} from './js/utils/storage.js';
-import { validateFormData, setupWordCounterForInput as setupWordCounter, isValidUrlOrDomain } from './js/utils/validation.js';
+  validateFormData,
+  setupWordCounterForInput as setupWordCounter,
+  isValidUrlOrDomain
+} from './js/utils/validation.js';
+
 import {
   loadDropdownData,
   initializeAllDropdowns,
   initializeDefaultValues,
   getSelectedValue,
-  autoSelectWebsiteLanguage,
+  autoSelectDropdownByName,
   refreshAllDropdownStyles,
-  clearLanguageSelections,
-  clearAllLanguageChips,
+  clearDropdownSelection,
   restoreAudioLanguageDefault
 } from './js/modules/dropdowns.js';
-import { getSystemTimeUTC, captureScreenshotWithRetry, refreshScreenshot, clearScreenshot, addSession, handleRecordForSession, checkAllSessionStates, uploadCurrentSession, updateSessionPanelVisibility, setSessionPreview } from './js/modules/capture.js';
 
-// Import state helpers from config
 import {
-  setUserId, getUserId,
-  getCurrentPlatform, setCurrentPlatform,
-  isSocialPlatform, isSportsPlatform,
-  isToggled, setToggled,
-  getScreenshot, setCapturedScreenshot,
-  getCapturedVideo, setCapturedVideo, getAllCapturedVideos,
-  indentifyCurrentPage,
-  getPlatformConfig
-} from './js/config.js';
+  getSystemTimeUTC,
+  captureScreenshotWithRetry,
+  refreshScreenshot,
+  addSession,
+  handleRecordForSession,
+  checkAllSessionStates,
+  uploadCurrentSession,
+  updateSessionPanelVisibility,
+  setSessionPreview
+} from './js/modules/capture.js';
+
+
 import {
   elements,
   hideElements, showElements,
@@ -60,42 +76,58 @@ import {
   toggleMediaScanButton,
   updateUrlCounts,
   adjustTextareaRows,
-  populateSimpleUrlList,
+  populateSocialUrlList,
   initializeDDLDomainExtraction,
-  syncDDLIndex1WithSourceUrls
+  syncDDLIndex1WithSourceUrls,
+  clearFormInputs
 } from './js/modules/dom.js';
 
-// Phase 3 — toggle and form logic moved to dedicated modules
 import { resetToggleToBatchMode, setupToggle, setupLiveVodListener } from './js/modules/toggle.js';
 import { getFormData, setupKeywordDefault, updateKeywordButtonVisibility } from './js/modules/form.js';
-// ============ COMPATIBILITY LAYER ============
+import { autoFillMarketplaceFromAI } from './js/modules/aiExtractor.js';
 
 
-// Simple Error Handler implementation
+// ============================================================
+// ERROR HANDLER
+// Centralises all error display logic so every part of the app
+// shows errors the same way without repeating code.
+// ============================================================
+
 const errorHandler = {
+  // Called when form validation fails — shows the first problem found
   handleValidation: (validation, btn) => {
     console.error("Validation Error:", validation);
-    if (validation.missingFields && validation.missingFields.length > 0) {
+    if (validation.missingFields?.length > 0) {
       showError(`Missing field: ${validation.missingFields[0]}`);
-    } else if (validation.invalidFields && validation.invalidFields.length > 0) {
+    } else if (validation.invalidFields?.length > 0) {
       showError(validation.invalidFields[0].message);
     } else {
       showError("Validation failed.");
     }
     if (btn) setButtonState(btn, { text: "Invalid", color: "red", resetAfter: 2000 });
   },
+
+  // Called when the user is not logged in
   handleAuth: (msg) => {
     console.error("Auth Error:", msg);
     showError(msg);
   },
+
+  // Called when an API/network call fails
   handleNetwork: (error, context) => {
-    console.error(`Network Error inside ${context}:`, error);
+    console.error(`Network Error in ${context}:`, error);
     showError("Network error occurred.");
   }
-};// ------------------------------------------------------------
-// Shared toggle-callbacks factory — used by both checkLogin and
-// loadSocialJobsAndToggle so they always pass the same dependencies.
-// ------------------------------------------------------------
+};
+
+
+// ============================================================
+// TOGGLE CALLBACKS
+// toggle.js needs access to several functions from this file.
+// We pass them in as a callbacks object to avoid circular imports.
+// ============================================================
+
+// Returns a fresh callbacks object — call this each time you set up the toggle
 const buildToggleCallbacks = () => ({
   getFormData: (platform) => getFormData(platform, { userId: getUserId(), getSelectedSourceUrl }),
   validateFormData,
@@ -103,212 +135,138 @@ const buildToggleCallbacks = () => ({
   setButtonState,
   getAllJobs,
   validateURLs,
-  populateSimpleUrlList,
+  populateSocialUrlList,
   displayUi,
   refreshScreenshot,
   showError,
   showSuccess,
-  showErrorMessage: showError
-});/**
- * Helper to determine tab transition type
- */
-function determineTransitionType(detectedIsSocial, currentIsSocial, detectedPlatform, currentPlatform) {
-  if (detectedIsSocial !== currentIsSocial) return 'SOCIAL_SPORTS_TYPE_SWITCH';
-  if (detectedIsSocial && detectedPlatform !== currentPlatform) return 'SOCIAL_PLATFORM_SWITCH';
-  if (!detectedIsSocial) return 'SPORTS_TAB_SWITCH';
-  return 'SOCIAL_URL_REFRESH';
+  showErrorMessage: showError  // toggle.js expects this key; both point to same function
+});
+
+// ============================================================
+// SCAN SCREEN HELPER
+// Resets the popup to its neutral "Scan Page" state.
+// Called on tab change and on initial load.
+// ============================================================
+
+function showScanScreen() {
+  elements.urlCaptureSection.style.display = 'none';
+  elements.formSection.style.display = 'none';
+  if (elements.liveVodContainer) elements.liveVodContainer.style.display = 'none';
+  elements.scanPageSection.style.display = 'block';
 }
 
-/**
- * Applies common UI reset when we switch to a different platform.
- */
-async function switchPlatformContext(platform, url) {
-  setCurrentPlatform(platform, 'handleTabChange:switchContext');
-  clearScreenshot();
-  clearAllLanguageChips();
-  await restoreAudioLanguageDefault(); // re-apply saved default after clear
-  displayUi(platform, url);
-}
 
-/**
- * Loads social jobs list and reconnects toggle actions for current page.
- */
-async function loadSocialJobsAndToggle(url, platform, shouldResetToggle = false) {
-  const urls = await getAllJobs(platform);
-  console.log(`Loading ${urls.length} URLs for ${platform}`);
-  populateSimpleUrlList(urls, platform);
+let currentUrl = null;
+let currentTabId = null;
 
-  if (shouldResetToggle) {
-    resetToggleToBatchMode({
-      uploadAll: UI_MESSAGES.UPLOAD_ALL,
-      submitAll: UI_MESSAGES.SUBMIT_ALL
-    });
-  }
-
-  // Rebind toggle callbacks so validate-and-save keeps working after tab switch.
-  await setupToggle(url, buildToggleCallbacks(), UI_MESSAGES);
-}
-
-/**
- * Resets SPORTS page sections for a new tab URL.
- */
-function resetSportsViewForNewTab(url) {
-  if (elements.currentInfringingUrlInput) {
-    elements.currentInfringingUrlInput.value = url;
-  }
-
-  showElements(["getUrlsBtn"]);
-
-  const srcLabel = document.querySelector('label[for="currentInfringingUrlInput"]');
-  if (srcLabel) {
-    srcLabel.innerHTML = 'Linking URL<span style="color: red;">*</span>';
-  }
-
-  elements.currentSourceUrlInput.value = "";
-  elements.currentM3u8UrlInput.value = "";
-  elements.extraSourceUrlsInput.value = "";
-
-  hideElements(["sourceUrlContainer", "m3u8UrlContainer", "infringingUrlContainer"]);
-  console.log('URL sections hidden, Get URLs button shown');
-}
-
-/**
- * Shared refresh used for social pages when only URL/list state changed.
- */
-async function refreshSocialListForPlatform(platform, resetToggle = true) {
-  clearScreenshot();
-  clearAllLanguageChips();
-  await restoreAudioLanguageDefault(); // re-apply saved default after clear
-
-  if (resetToggle) {
-    resetToggleToBatchMode({
-      uploadAll: UI_MESSAGES.UPLOAD_ALL,
-      submitAll: UI_MESSAGES.SUBMIT_ALL
-    });
-  }
-
-  const urls = await getAllJobs(platform);
-  populateSimpleUrlList(urls, platform);
-}
-
-/**
- * Executes one tab-transition path.
- */
-async function applyTabTransition({ transitionType, detectedPlatform, currentPlatform, detectedIsSocial, url }) {
-  switch (transitionType) {
-    case 'SOCIAL_SPORTS_TYPE_SWITCH': {
-      console.log(`Platform TYPE changed: ${currentPlatform} to ${detectedPlatform}`);
-      await switchPlatformContext(detectedPlatform, url);
-      if (detectedIsSocial) {
-        await loadSocialJobsAndToggle(url, detectedPlatform);
-      } else {
-        resetSportsViewForNewTab(url);
-      }
-      return;
-    }
-
-    case 'SOCIAL_PLATFORM_SWITCH': {
-      console.log(`Social platform changed: ${currentPlatform} to ${detectedPlatform}`);
-      await switchPlatformContext(detectedPlatform, url);
-      await loadSocialJobsAndToggle(url, detectedPlatform, true);
-      return;
-    }
-
-    case 'SPORTS_TAB_SWITCH': {
-      console.log('Sports platform tab changed');
-      if (detectedPlatform !== currentPlatform) {
-        setCurrentPlatform(detectedPlatform, 'handleTabChange:liveVodChange');
-        toggleGroupDisplay('[data-dropdown="tvChannel"]', true, detectedPlatform === PLATFORMS.LIVE);
-      }
-      clearScreenshot();
-      clearAllLanguageChips();
-      await restoreAudioLanguageDefault(); // re-apply saved default after clear
-      resetSportsViewForNewTab(url);
-      return;
-    }
-
-    case 'SOCIAL_URL_REFRESH': {
-      console.log('Same platform, just updating URL');
-      if (elements.currentInfringingUrlInput) {
-        elements.currentInfringingUrlInput.value = url;
-      }
-      if (detectedIsSocial) {
-        await refreshSocialListForPlatform(detectedPlatform, true);
-      }
-      return;
-    }
-
-    default:
-      return;
-  }
-}
-
-/**
- * Handle tab change notifications from background script
- */
-async function handleTabChange(tabId, url) {
-  console.log(`Side Panel: Tab changed to ${tabId} - ${url}`);
+async function performScan() {
+  if (!currentUrl || !currentTabId) return;
+  console.log(`[SCAN] Performing page analysis for: ${currentUrl}`);
 
   try {
-    const cached = await getCachedLoginData();
-    if (!cached.isCacheValid) {
-      console.log('Cache invalid, skipping tab change handling');
-      return;
+    // Clear old inputs and screenshots from previous scans first
+    clearFormInputs({ onSetupKeywordDefault: setupKeywordDefault });
+
+    // Restore audio language default (if set). clearFormInputs wipes it,
+    // so we put it back before drawing the UI for the new platform.
+    await restoreAudioLanguageDefault();
+
+    elements.scanPageSection.style.display = 'none';
+
+    let platform = indentifyCurrentPage(currentUrl) || PLATFORMS.VOD;
+    if (isSportsPlatform(platform) && elements.liveVodToggle?.checked) {
+      platform = PLATFORMS.LIVE;
     }
+    setCurrentPlatform(platform, 'performScan:detected');
+
+    // VOD/LIVE toggle is only relevant for Sports platforms
+    if (elements.liveVodContainer) {
+      elements.liveVodContainer.style.display = isSportsPlatform(platform) ? 'flex' : 'none';
+    }
+
+    // Display correct UI for this platform
+    displayUi(platform, currentUrl);
+
+    // Show form/URL sections
+    elements.urlCaptureSection.style.display = 'block';
+    elements.formSection.style.display = 'block';
+
+    if (isSocialPlatform(platform)) {
+      const urls = await getAllJobs(platform);
+      populateSocialUrlList(urls, platform);
+      await setupToggle(currentUrl, buildToggleCallbacks(), UI_MESSAGES);
+      resetToggleToBatchMode(UI_MESSAGES);
+    } else if (isSportsPlatform(platform)) {
+      await getUrlsFromPage();
+    } else if (isMarketplacePlatform(platform)) {
+      if (elements.currentInfringingUrlInput) {
+        elements.currentInfringingUrlInput.value = currentUrl;
+      }
+      await autoFillMarketplaceFromAI();
+      // Capture a fresh screenshot of the listing page
+      await refreshScreenshot();
+    }
+
+    await checkAllSessionStates(); // updates the status of any video/stream recording sessions on active tabs from storage.
+    updateSessionPanelVisibility(); // shows or hides the active streams panel block at the top based on active recordings.
+    refreshAllDropdownStyles();
+  } catch (error) {
+    console.error('Error during Scan Page execution:', error);
+    showError('Failed to analyze the page. Please try again.');
+  }
+}
+
+
+async function handleTabContextChange(tabId, url) {
+  console.log(`Tab changed → ${tabId}: ${url}`);
+
+  try {
+    // If auth cache is gone, there is no safe state to refresh against.
+    const cached = await getCachedLoginData();
+    if (!cached.isCacheValid) { console.log('Cache invalid, skipping tab change'); return; }
 
     const userId = getUserId();
-    if (!userId) {
-      console.log('No user logged in, skipping tab change handling');
-      return;
+    if (!userId) { console.log('No user, skipping tab change'); return; }
+
+    currentUrl = url;
+    currentTabId = tabId;
+
+    // Clear old form values so they don't leak into the next page/scan
+    clearFormInputs({ onSetupKeywordDefault: setupKeywordDefault });
+
+    // Reset to Scan Screen — hides form, sections, and sports-only toggle
+    showScanScreen();
+    if (elements.currentInfringingUrlInput) {
+      elements.currentInfringingUrlInput.value = 'Loading...';
     }
 
-    setUserId(cached.loginInfo.userId, 'handleTabChange:cached');
-
-    let detectedPlatform = indentifyCurrentPage(url) || PLATFORMS.VOD;
-    if (!isSocialPlatform(detectedPlatform) && elements.liveVodToggle?.checked) {
-      detectedPlatform = PLATFORMS.LIVE;
-    }
-    const currentPlatform = getCurrentPlatform();
-    const detectedIsSocial = isSocialPlatform(detectedPlatform);
-    const currentIsSocial = isSocialPlatform(currentPlatform);
-
-    const transitionType = determineTransitionType(detectedIsSocial, currentIsSocial, detectedPlatform, currentPlatform);
-    console.log(`Tab transition: ${transitionType}`);
-
-    await applyTabTransition({
-      transitionType,
-      detectedPlatform,
-      currentPlatform,
-      detectedIsSocial,
-      url
-    });
-
-    // Re-render active stream sessions for the new platform
+    // updates the status of any video/stream recording sessions on active tabs from storage.
     await checkAllSessionStates();
+    // shows or hides the active streams panel block at the top based on active recordings.
     updateSessionPanelVisibility();
-
-    refreshAllDropdownStyles();
-    console.log(`[MSE] Panel shown, platform: ${getCurrentPlatform()}`);
-
   } catch (error) {
-    console.error('Error refreshing side panel:', error);
+    console.error('Error handling tab change:', error);
     showError('Failed to refresh panel. Please try again.');
   }
 }
 
-/**
- * Listen for messages from background script
- */
+// Listen for messages sent from the background script
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // Triggered when the user switches tabs or a page finishes loading
   if (message.type === 'TAB_CHANGED') {
-    handleTabChange(message.tabId, message.url);
+    // Resets the UI back to the clean "Scan Page" state for the new tab URL
+    handleTabContextChange(message.tabId, message.url);
     sendResponse({ received: true });
   }
+
   if (message.type === 'JOB_SAVED') {
+    // Refresh the URL list when the background saves a new job
     const platform = message.platform || getCurrentPlatform();
-    getAllJobs(platform).then(urls => populateSimpleUrlList(urls, platform));
+    getAllJobs(platform).then(urls => populateSocialUrlList(urls, platform));
     sendResponse({ received: true });
   }
+
   if (message.type === 'VIDEO_PREVIEW_READY') {
     const tabId = sender.tab?.id;
     if (tabId) {
@@ -318,15 +276,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     sendResponse({ received: true });
   }
+
   if (message.type === 'AUTOMATION_BLOCKED') {
-    // Background refused to start automation because a stream is recording.
     showError('⏹ ' + (message.reason || 'Stop all stream recordings before running automation.'));
     sendResponse({ received: true });
   }
-  return true;
-});
-console.log('Side panel tab change listener registered');
 
+  return true; // keeps the message channel open for async responses
+});
+
+console.log('Tab change listener registered');
+
+// Shows a video preview in the popup (used when tabId is not available)
 function showVideoPreview(previewUrl) {
   const container = document.getElementById('videoPreviewContainer');
   const video = document.getElementById('previewVideo');
@@ -335,6 +296,8 @@ function showVideoPreview(previewUrl) {
 
   video.src = previewUrl;
   container.style.display = 'block';
+
+  // Clean up the blob URL when the user closes the preview
   closeBtn.onclick = () => {
     container.style.display = 'none';
     video.removeAttribute('src');
@@ -343,88 +306,72 @@ function showVideoPreview(previewUrl) {
   };
 }
 
-// ============ LOGIN & AUTHENTICATION ============
 
+// ============================================================
+// LOGIN & AUTHENTICATION
+// Checks if the user is already logged in (via cache).
+// If not, fetches fresh credentials from the server.
+// ============================================================
 
-/*** Check if user is logged in and load dropdown data */
 async function checkLogin() {
-  console.log("[AUTH] Checking login status...");
+  console.log("[AUTH] Checking login...");
 
-  // Check cached data first
   const cached = await getCachedLoginData();
-
   const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const activeUrl = activeTab?.url || '';
 
-  // Detect platform from URL
-  let detectedPlatform = indentifyCurrentPage(activeUrl) || PLATFORMS.VOD;
-
   if (cached.isCacheValid) {
-    console.log("[OK] Using cached data");
+    console.log("[OK] Using cached login data");
     setUserId(cached.loginInfo.userId, 'checkLogin:cached');
 
-    if (isSocialPlatform(detectedPlatform)) {
-      setCurrentPlatform(detectedPlatform, 'checkLogin:detected');
-      displayUi(detectedPlatform, activeUrl);
-      const urls = await getAllJobs(detectedPlatform);
-      console.log(`here are the ${detectedPlatform} urls`, urls);
-      populateSimpleUrlList(urls, detectedPlatform);
-      // Build shared callbacks object that toggle.js's setupToggle will use
-      // (avoids importing heavy API logic into the toggle module)
-      await setupToggle(activeUrl, buildToggleCallbacks(), UI_MESSAGES);
-    }
-    else {
-      displayUi(detectedPlatform, activeUrl);
+    currentUrl = activeUrl;
+    currentTabId = activeTab?.id || null;
 
-    }
-
-    // Set current platform for dropdown logic
-    setCurrentPlatform(getCurrentPlatform());
-
-    // Initialize dropdowns
     initializeAllDropdowns();
-
-    //Setup event listeners
     setupEventListeners();
-
-    // Load cached dropdown data
     loadDropdownData(cached.dropdownData);
+
+    // Initial state: Scan Screen (hide VOD toggle until platform is known)
+    showScanScreen();
+
+    await checkAllSessionStates(); // updates recording sessions on active tabs
+    updateSessionPanelVisibility(); // shows/hides the streams panel
     return;
   }
 
-  // Show loading indicator immediately
-  showSuccess(UI_MESSAGES.CHECKING_LOGIN, 0); // 0 = don't auto-hide
+  // No valid cache — fetch from server
+  showSuccess(UI_MESSAGES.CHECKING_LOGIN, 0);
 
   try {
-    // Fetch fresh data with timeout
-    console.log("[SYNC] Fetching fresh data...");
+    console.log("[SYNC] Fetching fresh login data...");
     const loginResult = await checkLoginStatus();
-    console.log("loginResult---------------", loginResult);
+    console.log("Login result:", loginResult);
 
     if (loginResult.success) {
-      showSuccess("You Logged in successfully!", 5000);
-      displayUi(detectedPlatform, activeUrl);
-      console.log("[OK] Login successful");
+      showSuccess("Logged in successfully!", 5000);
       setUserId(loginResult.userId, 'checkLogin:fresh');
 
-      // Fetch dropdown data
+      currentUrl = activeUrl;
+      currentTabId = activeTab?.id || null;
+
       const dropdownResult = await fetchDropdownData();
 
       if (dropdownResult.success) {
-        console.log('[OK] Dropdown data loaded:', dropdownResult.data);
-        // Cache the data
+        console.log('[OK] Dropdown data loaded');
         await cacheLoginData(getUserId(), dropdownResult.data);
-        // Initialize dropdowns
         initializeAllDropdowns();
-
-        //Setup event listeners
         setupEventListeners();
-
-        // Load Fresh dropdown data
         loadDropdownData(dropdownResult.data);
+
+        // Initial state: Scan Screen (hide VOD toggle until platform is known)
+        showScanScreen();
+
+        await checkAllSessionStates(); // updates recording sessions on active tabs
+        updateSessionPanelVisibility(); // shows/hides the streams panel
       } else {
         showError(`Failed to load dropdown data: ${dropdownResult.error}`);
       }
+
     } else {
       console.log("[ERROR] Not logged in");
       setUserId(null, 'checkLogin:notLoggedIn');
@@ -436,7 +383,12 @@ async function checkLogin() {
   }
 }
 
-// =========================== PASTE URLS FUNCTIONALITIES ============================
+
+// ============================================================
+// PASTE URLS INTO THE SOCIAL URL BOX
+// When the user pastes text into the URL list box, we extract
+// valid platform URLs, deduplicate, save, and refresh the list.
+// ============================================================
 
 async function handlePasteInUrlBox(event) {
   event.preventDefault();
@@ -445,30 +397,29 @@ async function handlePasteInUrlBox(event) {
   if (!text) return;
 
   const platform = getCurrentPlatform()?.toLowerCase() || PLATFORMS.YOUTUBE;
-
   const config = getPlatformConfig(platform);
-
   const regex = config?.urlExtractionRegex;
+
   if (!regex) {
     showError(`Unsupported platform for pasting: ${platform}`, 2500);
     return;
   }
 
-  // Extract all valid URLs for the current platform
+  // Find all matching URLs in the pasted text
   const matches = [...text.matchAll(regex)];
   if (!matches.length) {
     showError(`No valid ${platform} URLs found in pasted text.`, 2500);
     return;
   }
 
-  // Normalize and deduplicate based on platform registry config
+  // Normalise and deduplicate using the platform's own normalizer
   const newUrls = [...new Set(matches.map(m => config.normalizeUrlMatch(m)))];
 
   try {
     const existingJobs = await getAllJobs(platform);
     const existingUrlSet = new Set(existingJobs.map(job => job.url));
 
-    // Filter out already stored URLs
+    // Skip URLs that are already in the list
     const uniqueNewUrls = newUrls.filter(url => !existingUrlSet.has(url));
 
     if (uniqueNewUrls.length === 0) {
@@ -476,215 +427,156 @@ async function handlePasteInUrlBox(event) {
       return;
     }
 
-    // Save new URLs
+    // Save all new URLs
     for (const url of uniqueNewUrls) {
       await addJob(url, platform);
     }
 
-    // Refresh list
+    // Refresh the list and scroll to the bottom
     const updatedJobs = await getAllJobs(platform);
-    populateSimpleUrlList(updatedJobs, platform);
+    populateSocialUrlList(updatedJobs, platform);
+    elements.socialUrlList.scrollTo({ top: elements.socialUrlList.scrollHeight, behavior: "smooth" });
 
-    // Smooth scroll
-    elements.youtubeUrlList.scrollTo({
-      top: elements.youtubeUrlList.scrollHeight,
-      behavior: "smooth",
-    });
-
-    showSuccess(`[OK] Added ${uniqueNewUrls.length} new ${platform} URL(s).`, 3000);
+    showSuccess(`Added ${uniqueNewUrls.length} new ${platform} URL(s).`, 3000);
 
   } catch (error) {
-    console.error(`[ERROR] Error processing ${platform} URLs:`, error);
+    console.error(`Error processing pasted ${platform} URLs:`, error);
     showError(`Failed to process ${platform} URLs.`, 3000);
   }
 
-  // Clear paste box
-  event.target.innerText = "";
+  event.target.innerText = ""; // clear the paste box
 }
 
 
-// ============ MEDIA COLLECTION ============
+// ============================================================
+// MEDIA COLLECTION (SPORTS)
+// Scans the active tab for iframe, M3U8, TS, and FLV stream URLs.
+// Called when the user clicks "Get URLs".
+// ============================================================
 
-/**
- * Get URLs from current page
- */
 async function getUrlsFromPage() {
   try {
-    console.log("[SCAN] Getting URLs from page...");
+    console.log("[SCAN] Scanning page for stream URLs...");
 
-    if (elements.infringingUrlContainer) elements.infringingUrlContainer.style.display = "block";
-    if (elements.sourceUrlContainer) elements.sourceUrlContainer.style.display = "block";
-    if (elements.m3u8UrlContainer) elements.m3u8UrlContainer.style.display = "block";
-    //showing edit m3u8 url button
-    if (elements.editM3u8UrlBtn) elements.editM3u8UrlBtn.style.display = "inline-block";
+    // Remember the previous values so we know if anything changed 
+    const prevSourceUrl = elements.currentSourceUrlInput.value;
+    const prevM3u8Url = elements.currentM3u8UrlInput.value;
 
-    //showing edit source url button
-    if (elements.editSourceUrlBtn) elements.editSourceUrlBtn.style.display = "inline-block";
-
-    // current values of the inputs
-    let sourceUrlValue = elements.currentSourceUrlInput.value;
-    let m3u8UrlValue = elements.currentM3u8UrlInput.value;
-
-
-    // Show DDL domain extraction button
-    document.getElementById("ddlDomainBtn").style.display = "inline-block";
-
-    // Get current tab
+    // Set the infringing URL to the active tab's URL
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     elements.currentInfringingUrlInput.value = tab.url;
-    console.log("Tab URL:", tab.url);
+    console.log("Active tab URL:", tab.url);
 
-    // // Check for saved edited URLs first
-    // const savedUrls = await loadEditedUrlsForCurrentTab();
     try {
-
-      // 3) Ask BACKGROUND SCRIPT for media info
+      // Ask the background script for any media found on this tab
       const data = await new Promise((resolve) => {
-        chrome.runtime.sendMessage({ action: "getCurrentStream", tabUrl: tab.url, tabId: tab.id }, (response) => {
-          resolve(response || {});
-        });
+        chrome.runtime.sendMessage(
+          { action: "getCurrentStream", tabUrl: tab.url, tabId: tab.id },
+          (response) => resolve(response || {})
+        );
       });
 
-      // Extract the actual media information from the response object
-      console.log("[DATA] Received from background:", data);
+      console.log("[DATA] Stream data from background:", data);
 
-      // This ensures we only show stream URLs that belong to the exact page the user is currently on.
-      if (data.tabUrl != tab.url) {
+      // Safety check: only use data if it's for the exact tab we're on
+      if (data.tabUrl !== tab.url) {
         elements.currentSourceUrlInput.value = "No iframe URLs found";
         elements.currentM3u8UrlInput.value = "No HLS URLs found";
         return;
       }
 
-      const iframe = data.iframeSrc || null;
-      const m3u8 = data.m3u8 || null;
-      const ts = data.ts || null;
-      const flv = data.flv || null;
-      const language = data.language || "Unknown";
+      const { iframeSrc: iframe, m3u8, ts, flv, language = "Unknown" } = data;
 
-      // showing website language
-      if (language && language !== "Unknown") {
-        autoSelectWebsiteLanguage(language);
-      }
+      // Auto-select the website language dropdown if we can detect it
+      if (language && language !== "Unknown") autoSelectDropdownByName(DROPDOWN_TYPES.WEBSITE_LANGUAGE, language);
 
       if (m3u8 || ts) {
-        console.log("[OK] Using HLS/iframe-based streaming");
-        // Update form fields
-        elements.currentSourceUrlInput.value = iframe ? iframe : "No iframe URLs found";
-        adjustTextareaRows(elements.currentSourceUrlInput, 1, 3);
-
+        // HLS or TS stream found
+        elements.currentSourceUrlInput.value = iframe || "No iframe URLs found";
         elements.currentM3u8UrlInput.value = m3u8 || ts || "No HLS URLs found";
-        // elements.currentM3u8UrlInput.value = data.lastAny || "No HLS URLs found";
-        adjustTextareaRows(elements.currentM3u8UrlInput, 1, 3);
-
       } else if (flv) {
-        console.log("[OK] Using FLV stream");
+        // FLV stream found
         elements.currentSourceUrlInput.value = flv;
         elements.currentM3u8UrlInput.value = "No HLS URLs found";
       } else {
-        console.log("[ERROR] No media URLs found");
+        // Nothing found
         elements.currentSourceUrlInput.value = "No iframe or stream URLs found";
         elements.currentM3u8UrlInput.value = "No HLS URLs found";
       }
 
-      // Sync DDL Index 1 with updated URLs
+      adjustTextareaRows(elements.currentSourceUrlInput, 1, 3);
+      adjustTextareaRows(elements.currentM3u8UrlInput, 1, 3);
+
+      // Sync DDL Index 1 with the new source URL
       syncDDLIndex1WithSourceUrls();
 
-      // Capture screenshot if URLs have changed
-      if (sourceUrlValue !== elements.currentSourceUrlInput.value
-        || m3u8UrlValue !== elements.currentM3u8UrlInput.value) {
-        await refreshScreenshot();
-      }
+      // Only refresh the screenshot if something actually changed
+      const urlsChanged = prevSourceUrl !== elements.currentSourceUrlInput.value
+        || prevM3u8Url !== elements.currentM3u8UrlInput.value;
+      if (urlsChanged) await refreshScreenshot();
+
     } catch (error) {
-      console.error("[MSE] Failed to restore saved URLs:", error);
+      console.error("[MSE] Error reading stream data:", error);
     }
+
   } catch (error) {
-    console.error("[MSE] Error getting URLs:", error);
+    // Outer error: the tab query itself failed
+    console.error("[MSE] Failed to get URLs from page:", error);
     if (elements.currentSourceUrlInput) elements.currentSourceUrlInput.value = "No Source URLs found";
     if (elements.currentM3u8UrlInput) elements.currentM3u8UrlInput.value = "Error fetching URLs";
     if (elements.websiteLanguage) elements.websiteLanguage.value = "Unknown";
-    if (elements.infringingUrlContainer) elements.infringingUrlContainer.style.display = "block";
     if (elements.currentInfringingUrlInput) elements.currentInfringingUrlInput.value = "Unable to fetch";
   }
 
-  // ── Multi-Stream UI Logic ──
-  await checkAllSessionStates();
-  updateSessionPanelVisibility();
+  // Refresh multi-stream session state after scanning
+  await checkAllSessionStates(); // updates the status of any video/stream recording sessions on active tabs from storage.
+  updateSessionPanelVisibility(); // shows or hides the active streams panel block at the top based on active recordings.
 }
 
-
-/**
-   * Get the selected source URL for form submission
-   */
+// Returns the first source URL from the (possibly multi-line) source input
 function getSelectedSourceUrl() {
   const raw = elements.currentSourceUrlInput?.value || '';
-  const first = raw.split("\n").map(s => s.trim()).find(Boolean) || '';
-  return first;
+  return raw.split("\n").map(s => s.trim()).find(Boolean) || '';
 }
 
 
-/**
-// ============ FORM SUBMISSION ============
+// ============================================================
+// FORM SUBMISSION — SPORTS & MARKETPLACE
+// Validates the form, optionally uploads a recorded video,
+// then submits everything to the backend.
+// ============================================================
 
-/**
- * Submit form data to backend.
- *
- * High-level order:
- * 1. Block submit if recording is still in progress.
- * 2. Build + validate form data.
- * 3. If recorded stream exists, verify it still matches current tab context.
- * 4. Upload recording to S3 (multipart).
- * 5. Attach only required upload fields to form payload.
- * 6. Submit final form payload.
- */
 async function submitForm(screenshotBase64) {
   const submitButton = document.getElementById(ELEMENT_IDS.SEND_TO_MEDIASCAN);
-
-  if (!submitButton) {
-    console.error("Submit button not found");
-    return;
-  }
+  if (!submitButton) { console.error("Submit button not found"); return; }
 
   try {
-    // Block submit only if the CURRENT active tab has a recording in progress.
-    // Other tabs may have finished recordings that are fine to submit independently.
+    // Block submission if the current tab is still recording
     const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
     const currentTabId = activeTab?.id;
     if (currentTabId) {
       const stats = await chrome.runtime.sendMessage({ type: 'GET_STATS', tabId: currentTabId }).catch(() => null);
-      console.log('Recording stats for current tab:', stats);
       if (stats?.recording) {
         showError('Stop recording on this tab before submitting to Mediascan.');
-        setButtonState(submitButton, {
-          text: 'Recording in Progress',
-          color: 'red',
-          resetAfter: 1800
-        });
+        setButtonState(submitButton, { text: 'Recording in Progress', color: 'red', resetAfter: 1800 });
         return;
       }
     }
 
-    // Set loading state
     setButtonState(submitButton, { text: "Submitting...", color: "gray", loading: true });
 
-    // Get form data
+    // Collect and validate form data
     const platform = getCurrentPlatform();
     const formData = getFormData(platform, { userId: getUserId(), getSelectedSourceUrl });
-    // Explicitly tell backend whether video was uploaded in this submission.
     formData.IsVideoUploaded = false;
 
-    // Validate user input first so we do not upload video unnecessarily.
     const validation = await validateFormData(formData, platform);
-    console.log("validation---------------", validation);
     if (!validation.isValid) {
-      // Use error handler for validation
       errorHandler.handleValidation(validation, submitButton);
       return;
     }
 
-    // ── Per-tab video upload ───────────────────────────────────────────────────
-    // If the current active tab has a recorded video, upload it first.
-    // After upload succeeds the video is cleared; the form is then submitted once as normal.
-    // Note: activeTab / currentTabId already resolved above in the recording guard.
+    // If a video was recorded on this tab, upload it first
     const capturedVideo = currentTabId ? getCapturedVideo(currentTabId) : null;
     if (capturedVideo) {
       setButtonState(submitButton, { text: 'Uploading video...', color: '#0f766e', loading: true });
@@ -697,227 +589,331 @@ async function submitForm(screenshotBase64) {
       formData.IsVideoUploaded = true;
     }
 
-    console.log("formData---------------", formData);
-
-    // Submit to backend
+    console.log("Submitting form data:", formData);
     const result = await submitDiscoveryData(formData, screenshotBase64, platform);
-    console.log("result---------------", result);
+    console.log("Submission result:", result);
 
     if (result.success) {
-      // Check if it's a partial success (some URLs failed)
       if (result.partialSuccess) {
-        // Show success message with warning about failed URLs
-        if (result.message) {
-          // showSuccess(result.message);
-          console.log("----------------", result.message)
-          showError(result.message);
-        } else if (result.errorMessages) {
-          showError("Partial success - some URLs failed", result.errorMessages);
-        }
-        setButtonState(submitButton, {
-          text: "Partial Success",
-          color: "orange",
-          resetAfter: 3000
-        });
+        // Some URLs were submitted but a few failed
+        showError(result.message || "Partial success — some URLs failed");
+        setButtonState(submitButton, { text: "Partial Success", color: "orange", resetAfter: 3000 });
       } else {
-        // Full success
         showSuccess("Data saved successfully!");
-        setButtonState(submitButton, {
-          text: "Success!",
-          color: "green",
-          resetAfter: 2000
-        });
+        setButtonState(submitButton, { text: "Success!", color: "green", resetAfter: 2000 });
       }
-      // setTimeout(() => {
-      //   window.close();
-      // }, 2500);
-    }
-    else {
+    } else {
       showError(result.error || "Error saving data", result.errorMessages);
-      setButtonState(submitButton, {
-        text: "Submission Failed",
-        color: "red",
-        resetAfter: 1500
-      });
+      setButtonState(submitButton, { text: "Submission Failed", color: "red", resetAfter: 1500 });
     }
+
   } catch (error) {
     errorHandler.handleNetwork(error, 'submitForm');
-    setButtonState(submitButton, {
-      text: "Network Error",
-      color: "red",
-      resetAfter: 1500
+    setButtonState(submitButton, { text: "Network Error", color: "red", resetAfter: 1500 });
+  }
+}
+
+
+// ============================================================
+// FORM SUBMISSION — SOCIAL MEDIA (BATCH / AUTOMATION)
+// Social media uses a different flow: it triggers the background
+// script to open and capture URLs automatically.
+// ============================================================
+
+async function submitYoutubeForm(platform) {
+  const submitButton = document.getElementById('sendToMediaScan');
+  if (!submitButton) { console.error("Submit button not found"); return; }
+
+  try {
+    const tabs = await new Promise(resolve => chrome.tabs.query({ active: true, currentWindow: true }, resolve));
+    const currentTabId = tabs[0]?.id;
+    const formData = getFormData(platform, { userId: getUserId(), getSelectedSourceUrl });
+
+    // Validate before doing anything else
+    const validation = await validateFormData(formData, platform);
+    if (!validation.isValid) {
+      if (validation.missingFields.length > 0) {
+        showError(`Please fill the field: ${validation.missingFields[0]}`);
+        setButtonState(submitButton, { text: "Field Missing", color: "red", shake: true, resetAfter: 1500 });
+        return;
+      }
+      if (validation.invalidFields.length > 0) {
+        const firstInvalid = validation.invalidFields[0];
+        showError(firstInvalid.message);
+        setButtonState(submitButton, {
+          text: firstInvalid.field === 'sourceUrl' ? "Invalid Source URL" : "Invalid URL Format",
+          color: "red", shake: true, resetAfter: 1500
+        });
+        return;
+      }
+    }
+
+    // Block if any stream is still being recorded
+    const allStats = await chrome.runtime.sendMessage({ type: 'GET_ALL_STATS' }).catch(() => ({ statsByTabId: {} }));
+    const anyRecording = Object.values(allStats?.statsByTabId || {}).some(s => s?.recording);
+
+    if (anyRecording) {
+      showError('⏹ Stop all stream recordings before running social media automation.');
+      setButtonState(submitButton, { text: 'Recording Active', color: 'red', resetAfter: 2000 });
+      return;
+    }
+
+    // Block if there are uploaded videos waiting to be submitted
+    if (getAllCapturedVideos().length > 0) {
+      showError('⬆ Please upload your recorded streams before running automation.');
+      setButtonState(submitButton, { text: 'Upload Streams First', color: 'orange', resetAfter: 2500 });
+      return;
+    }
+
+    // All good — tell the background to open and capture the URLs
+    chrome.runtime.sendMessage({ action: "openAndCapture", platform, originalTabId: currentTabId, formData });
+
+  } catch (error) {
+    console.error("[WARN] Network error in submitYoutubeForm:", error);
+    showError("Network error. Please try again.");
+  }
+}
+
+
+// ============================================================
+// EDIT BUTTONS (Source URL & M3U8 URL)
+// Lets the user manually edit the auto-filled URL fields.
+// ============================================================
+
+function setupEditButtons() {
+  createEditButtonHandler(elements.editM3u8UrlBtn, elements.currentM3u8UrlInput, "M3U8 URL");
+  createEditButtonHandler(elements.editSourceUrlBtn, elements.currentSourceUrlInput, "Source URL");
+
+  // The "+" button shows/hides the extra source URLs input
+  const addSourceBtn = document.getElementById(ELEMENT_IDS.ADD_SOURCE_URL_BTN);
+  if (addSourceBtn) {
+    addSourceBtn.addEventListener("click", () => {
+      const container = document.getElementById(ELEMENT_IDS.EXTRA_SOURCE_URL_CONTAINER);
+      const input = document.getElementById(ELEMENT_IDS.EXTRA_SOURCE_URL_INPUT);
+      if (!container) return;
+
+      const isHidden = container.style.display === "none";
+      container.style.display = isHidden ? "flex" : "none";
+      addSourceBtn.textContent = isHidden ? "-" : "+";
+      if (isHidden && input) input.focus();
     });
   }
 }
 
-// ============ MAIN INITIALIZATION ============
+// Toggles a URL input between read-only and editable states
+function createEditButtonHandler(button, input, label) {
+  button.addEventListener("click", () => {
+    const isReadOnly = input.hasAttribute("readonly");
 
-/**
- * Initialize the popup
- */
-async function initializePopup() {
-  console.log("[INIT] Initializing popup...");
+    if (isReadOnly) {
+      // Enter edit mode — make field editable and highlight it
+      input.removeAttribute("readonly");
+      input.style.background = "#fff";
+      input.style.borderColor = "#1a73e8";
+      input.style.boxShadow = "0 0 0 2px rgba(26, 115, 232, 0.2)";
+      button.textContent = "...";
+      button.style.background = "#28a745";
+      button.style.transform = "scale(1.05)";
+      input.focus();
 
-  try {
-    // Check login and load data and setup event listeners
-    await checkLogin();
+      if (input === elements.currentSourceUrlInput || input === elements.currentM3u8UrlInput) {
+        adjustTextareaRows(input, 1, 3);
+      }
+      console.log(`[EDIT] ${label} edit mode ON`);
 
-    // Initialize default values
-    await initializeDefaultValues();
+    } else {
+      // Exit edit mode — lock field and restore styling
+      input.setAttribute("readonly", true);
+      input.style.background = "#f9f9f9";
+      input.style.borderColor = "#ccc";
+      input.style.boxShadow = "none";
+      button.textContent = "Edit";
+      button.style.background = "#ff9728";
+      button.style.transform = "scale(1)";
+      console.log(`${label} updated:`, input.value);
 
-    // Initialize keyword default (now handled in setupEventListeners)
-    await setupKeywordDefault();
+      // Keep DDL Index 1 in sync whenever source or M3U8 changes
+      if (input === elements.currentM3u8UrlInput || input === elements.currentSourceUrlInput) {
+        syncDDLIndex1WithSourceUrls();
+      }
 
-    // Initialize DDL domain extraction
-    initializeDDLDomainExtraction();
+      // Re-take screenshot with the updated URL
+      setTimeout(refreshScreenshot, 200);
+    }
+  });
 
-    // Setup word counters
-    setupWordCounter('keywordInput', 50);
-    setupWordCounter('noteInput', 50);
-    setupWordCounter('seasonInput', 50);
-    setupWordCounter('episodeInput', 50);
-
-    // Restore any active sessions into the UI
-    await checkAllSessionStates();
-    updateSessionPanelVisibility();
-
-    console.log("[OK] Popup initialized successfully");
-  } catch (error) {
-    console.error("[ERROR] Popup initialization failed:", error);
-    showError("Failed to initialize popup. Please refresh and try again.");
-  }
+  // Also exit edit mode when the user clicks away from the field
+  input.addEventListener("blur", () => {
+    if (!input.hasAttribute("readonly")) {
+      button.click(); // simulate the edit button click to exit cleanly
+    }
+  });
 }
 
-/**
- * Setup all event listeners - Centralized approach for better maintainability
- */
-function setupEventListeners() {
-  setupGlobalListeners();
-  setupFeatureListeners();
-}
 
-/**
- * Setup global UI listeners (close buttons, navigation, etc.)
- */
-function setupGlobalListeners() {
-  // Error close button
-  const errorCloseBtn = document.getElementById('error-close-btn');
-  if (errorCloseBtn) {
-    errorCloseBtn.addEventListener('click', hideErrorContainer);
-  }
-}
+// ============================================================
+// EXTRA SOURCE URLS (paste handling)
+// Handles pasting into the multi-URL source input field.
+// Validates each token and inserts only proper URLs.
+// ============================================================
 
-/**
- * Setup feature-specific listeners
- */
-function setupFeatureListeners() {
-  setupUrlListeners();
-  setupKeywordListeners();
-  setupFormListeners();
-  setupEditButtons();
-  // Pass displayUi so toggle.js doesn't need to import dom.js (avoids circular dep)
-  setupLiveVodListener(displayUi);
-  document.getElementById('liveVodToggle')?.addEventListener('change', updateSessionPanelVisibility);
-  setupRecordStreamListeners();
-}
-
-/**
- * Update the URL counter display
- */
-function updateUrlCount() {
-  const input = document.getElementById(ELEMENT_IDS.EXTRA_SOURCE_URL_INPUT);
-  const counter = document.getElementById('urlCounter');
-
-  if (!input || !counter) return;
-
-  const tokens = input.value.split(/[\s\n]+/).filter(t => t.trim().length > 0 && isValidUrlOrDomain(t));
-  counter.textContent = `${tokens.length}`;
-}
-
-/**
- * Handle pasting into the Extra Source URLs input
- * Filters for valid URLs, ensures HTTPS if no protocol, and separates by newlines
- */
 function handlePasteInExtraSourceUrls(event) {
   event.preventDefault();
   const text = (event.clipboardData || window.clipboardData)?.getData("text");
   if (!text) return;
 
-  // Split by whitespace/newlines to find potential URLs
-  const tokens = text.split(/[\s\n]+/);
-  const validUrls = [];
+  // Split pasted text into tokens and keep only valid URLs
+  const validUrls = text.split(/[\s\n]+/)
+    .filter(token => isValidUrlOrDomain(token))
+    .map(url => url.trim().startsWith('http') ? url.trim() : 'https://' + url.trim());
 
-  for (const token of tokens) {
-    if (isValidUrlOrDomain(token)) {
-      let url = token.trim();
+  if (!validUrls.length) return;
 
-      // Ensure protocol is present
-      if (!url.startsWith('http://') && !url.startsWith('https://')) {
-        url = 'https://' + url;
+  // Insert the formatted URLs at the cursor position
+  const input = event.target;
+  const joined = validUrls.join('\n') + '\n';
+  const start = input.selectionStart || 0;
+  const end = input.selectionEnd || 0;
+  input.value = input.value.substring(0, start) + joined + input.value.substring(end);
+  input.selectionStart = input.selectionEnd = start + joined.length;
+
+  input.dispatchEvent(new Event('input')); // trigger auto-resize / counter update
+}
+
+// Updates the small URL count badge next to the extra source URL input
+function updateUrlCount() {
+  const input = document.getElementById(ELEMENT_IDS.EXTRA_SOURCE_URL_INPUT);
+  const counter = document.getElementById('urlCounter');
+  if (!input || !counter) return;
+
+  const count = input.value.split(/[\s\n]+/).filter(t => t.trim() && isValidUrlOrDomain(t)).length;
+  counter.textContent = `${count}`;
+}
+
+
+// ============================================================
+// STREAM RECORDING (multi-stream sessions)
+// Lets the user add new recording sessions via the "+" button.
+// ============================================================
+
+// Handles the Refresh Data button click
+function setupRefreshDropdownListener() {
+  const refreshBtn = document.getElementById('refreshDropdownsBtn');
+  if (!refreshBtn) return;
+
+  refreshBtn.addEventListener('click', async () => {
+    // 1. Set loading/spinner state on button
+    setButtonState(refreshBtn, { text: "Refreshing...", color: "gray", loading: true });
+
+    try {
+      console.log("[REFRESH] Fetching fresh dropdown data...");
+      // 2. Fetch fresh dropdown data from API
+      const dropdownResult = await fetchDropdownData();
+
+      if (dropdownResult.success) {
+        console.log('[REFRESH] Dropdown data successfully fetched from server.');
+        
+        // 3. Cache the new data in local storage (updating the timestamp as well)
+        // Overwriting the cache completely is the cleanest approach because:
+        // - It's extremely fast (<2ms).
+        // - It automatically handles deleted or modified backend data (no stale entries).
+        await cacheLoginData(getUserId() || "unknown", dropdownResult.data);
+
+        // 4. Populate the dropdown list items with the new data
+        loadDropdownData(dropdownResult.data);
+        
+        // Re-apply styles/validation borders based on the new selections
+        refreshAllDropdownStyles();
+
+        // 5. Success feedback
+        showSuccess("Dropdown data refreshed successfully!", 2000);
+        setButtonState(refreshBtn, { text: "Refreshed!", color: "green", resetAfter: 1500 });
+      } else {
+        showError(`Failed to refresh dropdown data: ${dropdownResult.error}`);
+        setButtonState(refreshBtn, { text: "Failed", color: "red", resetAfter: 1500 });
       }
-
-      validUrls.push(url);
+    } catch (error) {
+      console.error("[REFRESH] Failed to refresh dropdown data:", error);
+      showError("Failed to connect to Mediascan server.");
+      setButtonState(refreshBtn, { text: "Error", color: "red", resetAfter: 1500 });
     }
-  }
+  });
+}
 
-  if (validUrls.length > 0) {
-    const input = event.target;
-    // Append instead of replace if shift key held? No, standard paste behavior.
-    const joinedUrls = validUrls.join('\n') + '\n'; // Add newline at end for next entry
+function setupRecordStreamListeners() {
+  const addStreamBtn = document.getElementById('addStreamBtn');
+  if (!addStreamBtn || addStreamBtn.dataset.bound === '1') return;
+  addStreamBtn.dataset.bound = '1'; // prevent double-binding
 
-    // Insert text at cursor
-    const start = input.selectionStart || 0;
-    const end = input.selectionEnd || 0;
-    const currentVal = input.value;
+  // Hover highlight (CSP blocks inline event handlers in HTML)
+  addStreamBtn.addEventListener('mouseenter', () => addStreamBtn.style.background = 'rgba(239,199,116,0.15)');
+  addStreamBtn.addEventListener('mouseleave', () => addStreamBtn.style.background = 'transparent');
 
-    // Insert formatted URLs
-    input.value = currentVal.substring(0, start) + joinedUrls + currentVal.substring(end);
+  // Click: register the active tab as a new stream recording session
+  addStreamBtn.addEventListener('click', async () => {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab || tab.url?.startsWith('chrome')) {
+      showError('Cannot record a Chrome internal page. Switch to a video tab first.');
+      return;
+    }
+    await addSession(tab.id, tab.title, tab.url);
+  });
+}
 
-    // Update cursor position
-    const newCursorPos = start + joinedUrls.length;
-    input.selectionStart = input.selectionEnd = newCursorPos;
 
-    // Trigger input event for auto-resize or validation
-    input.dispatchEvent(new Event('input'));
+// ============================================================
+// EVENT LISTENERS SETUP
+// All button/input listeners are wired up here after the popup loads.
+// ============================================================
+
+function setupEventListeners() {
+  setupGlobalListeners();
+  setupFeatureListeners();
+}
+
+// Global UI listeners (close buttons etc.)
+function setupGlobalListeners() {
+  const errorCloseBtn = document.getElementById('error-close-btn');
+  if (errorCloseBtn) errorCloseBtn.addEventListener('click', hideErrorContainer);
+
+  if (elements.scanPageBtn) {
+    elements.scanPageBtn.addEventListener('click', performScan);
   }
 }
 
-/**
- * Setup URL-related listeners
- */
+// Feature-specific listeners grouped by area
+function setupFeatureListeners() {
+  setupUrlListeners();
+  setupKeywordListeners();
+  setupFormListeners();
+  setupEditButtons();
+  setupLiveVodListener(displayUi); // pass displayUi so toggle.js doesn't need to import dom.js
+  document.getElementById('liveVodToggle')?.addEventListener('change', updateSessionPanelVisibility);
+  setupRecordStreamListeners();
+  setupRefreshDropdownListener();
+}
+
+// URL-related listeners (Get URLs button, paste into list, extra source URLs)
 function setupUrlListeners() {
-  // Get URLs button
-  const getUrlsBtn = document.getElementById('getUrlsBtn');
-  if (getUrlsBtn) {
-    getUrlsBtn.addEventListener('click', getUrlsFromPage);
+  document.getElementById('refreshUrlsBtn')?.addEventListener('click', getUrlsFromPage);
+
+  if (elements.socialUrlList) {
+    elements.socialUrlList.addEventListener('paste', handlePasteInUrlBox);
   }
 
-  // Add listener for pasting into the URL box
-  if (elements.youtubeUrlList) {
-    elements.youtubeUrlList.addEventListener('paste', handlePasteInUrlBox);
-  }
-
-  // Add listener for pasting into Extra Source URLs
   const extraSourceInput = document.getElementById(ELEMENT_IDS.EXTRA_SOURCE_URL_INPUT);
   if (extraSourceInput) {
     extraSourceInput.addEventListener('paste', handlePasteInExtraSourceUrls);
-    extraSourceInput.addEventListener('input', updateUrlCount); // Update count on any input
+    extraSourceInput.addEventListener('input', updateUrlCount);
   }
 }
 
-/**
- * Setup keyword-related listeners
- */
+// Keyword input listener (shows/hides the save-default button)
 function setupKeywordListeners() {
-  const keywordInput = document.getElementById("keywordInput");
-  if (keywordInput) {
-    keywordInput.addEventListener("input", updateKeywordButtonVisibility);
-  }
+  document.getElementById("keywordInput")?.addEventListener("input", updateKeywordButtonVisibility);
 }
 
-/**
- * Setup form-related listeners
- */
+// Submit button — routes to different handlers based on platform + toggle state
 function setupFormListeners() {
   const submitBtn = document.getElementById(ELEMENT_IDS.SEND_TO_MEDIASCAN);
   if (!submitBtn) return;
@@ -925,11 +921,13 @@ function setupFormListeners() {
   submitBtn.onclick = async () => {
     const platform = getCurrentPlatform();
 
-    if (isSportsPlatform(platform)) {
+    // Sports and marketplace always use the single-item submit flow
+    if (isSportsPlatform(platform) || isMarketplacePlatform(platform)) {
       await submitForm(getScreenshot());
       return;
     }
 
+    // Social: either single-URL submit (toggled) or batch automation
     if (isSocialPlatform(platform)) {
       if (isToggled()) {
         await submitForm(getScreenshot());
@@ -940,178 +938,37 @@ function setupFormListeners() {
   };
 }
 
-async function submitYoutubeForm(platform) {
-  const submitButton = document.getElementById('sendToMediaScan');
-  if (!submitButton) {
-    console.error("Submit button not found");
-    return;
-  }
+
+// ============================================================
+// INITIALISATION
+// Called once when the popup's DOM is ready.
+// ============================================================
+
+async function initializePopup() {
+  console.log("[INIT] Starting popup...");
+
   try {
-    // Wrap chrome.tabs.query in a Promise so we can await it
-    const tabs = await new Promise(resolve => {
-      chrome.tabs.query({ active: true, currentWindow: true }, resolve);
-    });
-    const currentTabId = tabs[0]?.id;
-    const formData = getFormData(platform, { userId: getUserId(), getSelectedSourceUrl });
-    console.log("formData---------------", formData);
-    const validation = await validateFormData(formData, platform);;
-    console.log("validation---------------", validation);
-    if (!validation.isValid) {
-      // Handle missing fields
-      if (validation.missingFields.length > 0) {
-        const firstMissing = validation.missingFields[0];
-        showError(`Please fill the field: ${firstMissing}`);
-        setButtonState(submitButton, { text: "Field Missing", color: "red", shake: true, resetAfter: 1500 });
-        return;
-      }
+    // 1. Auth check — loads dropdowns, wires all event listeners, shows scan screen.
+    //    Also calls checkAllSessionStates + updateSessionPanelVisibility internally.
+    await checkLogin();
 
-      // Handle invalid fields
-      if (validation.invalidFields.length > 0) {
-        const firstInvalid = validation.invalidFields[0];
-        showError(firstInvalid.message);
-        setButtonState(submitButton, { text: firstInvalid.field === 'sourceUrl' ? "Invalid Source URL" : "Invalid URL Format", color: "red", shake: true, resetAfter: 1500 });
-        return;
-      }
-    }
-    // ── Guard: block automation if any stream is recording or has pending upload ──
-    const allCaptured = getAllCapturedVideos();
-    // Single round-trip: get stats for ALL sessions at once instead of looping.
-    const allStats = await chrome.runtime.sendMessage({ type: 'GET_ALL_STATS' }).catch(() => ({ statsByTabId: {} }));
-    const anyRecording = Object.values(allStats?.statsByTabId || {}).some(s => s?.recording);
+    // 2. One-time setup for things that need dropdown data to be loaded first
+    await initializeDefaultValues();  // restore saved dropdown defaults + wire Mark/Delete buttons
+    await setupKeywordDefault();      // restore saved keyword input value
 
-    if (anyRecording) {
-      showError('⏹ Stop all stream recordings before running social media automation.');
-      setButtonState(submitButton, { text: 'Recording Active', color: 'red', resetAfter: 2000 });
-      return;
-    }
-    if (allCaptured.length > 0) {
-      showError('⬆ Please upload your recorded streams (Send to Mediascan) before running automation.');
-      setButtonState(submitButton, { text: 'Upload Streams First', color: 'orange', resetAfter: 2500 });
-      return;
-    }
+    // 3. Wire up listeners that are independent of platform
+    initializeDDLDomainExtraction();  // DDL domain extract button
+    setupWordCounter('keywordInput', 50);
+    setupWordCounter('noteInput', 50);
+    setupWordCounter('seasonInput', 50);
+    setupWordCounter('episodeInput', 50);
 
-    chrome.runtime.sendMessage({ action: "openAndCapture", platform, originalTabId: currentTabId, formData });
-
+    console.log("[OK] Popup ready");
   } catch (error) {
-    console.error("[WARN] Network error:", error);
-    showError("Network error. Please try again.");
-  }
-};
-
-// ============ EDIT BUTTON FUNCTIONALITY for SOURCE URL AND M3U8 URL ============
-
-/**
- * Setup all edit buttons for the application
- */
-function setupEditButtons() {
-  // Setup M3U8 URL edit button
-  createEditButtonHandler(elements.editM3u8UrlBtn, elements.currentM3u8UrlInput, "M3U8 URL");
-
-  // Setup source URL edit button (single textarea only)
-  createEditButtonHandler(elements.editSourceUrlBtn, elements.currentSourceUrlInput, "Source URL");
-
-  // Setup Add Source URL Button
-  const addSourceBtn = document.getElementById(ELEMENT_IDS.ADD_SOURCE_URL_BTN);
-  if (addSourceBtn) {
-    addSourceBtn.addEventListener("click", () => {
-      const container = document.getElementById(ELEMENT_IDS.EXTRA_SOURCE_URL_CONTAINER);
-      const input = document.getElementById(ELEMENT_IDS.EXTRA_SOURCE_URL_INPUT);
-      if (container) {
-        const isHidden = container.style.display === "none";
-        container.style.display = isHidden ? "flex" : "none";
-        addSourceBtn.textContent = isHidden ? "-" : "+";
-        if (isHidden && input) input.focus();
-      }
-    });
+    console.error("[ERROR] Popup init failed:", error);
+    showError("Failed to initialize popup. Please refresh and try again.");
   }
 }
 
-/**
- * Setup individual edit button with toggle functionality
- */
-function createEditButtonHandler(button, input, label) {
-  button.addEventListener("click", () => {
-    const isReadOnly = input.hasAttribute("readonly");
-    if (isReadOnly) {
-      // Enter edit mode
-      input.removeAttribute("readonly");
-      input.style.background = "#fff";
-      input.style.borderColor = "#1a73e8";
-      input.style.boxShadow = "0 0 0 2px rgba(26, 115, 232, 0.2)";
-      button.textContent = "...";
-      button.style.background = "#28a745";
-      button.style.transform = "scale(1.05)";
-
-      // Focus the input
-      input.focus();
-      if (input === elements.currentSourceUrlInput || input === elements.currentM3u8UrlInput) {
-        adjustTextareaRows(input, 1, 3);
-      }
-
-      console.log(`[EDIT] ${label} entered edit mode`);
-    } else {
-      // Exit edit mode
-      input.setAttribute("readonly", true);
-      input.style.background = "#f9f9f9";
-      input.style.borderColor = "#ccc";
-      input.style.boxShadow = "none";
-      button.textContent = "Edit";
-      button.style.background = "#ff9728";
-      button.style.transform = "scale(1)";
-
-      console.log(`${label} updated:`, input.value);
-
-      // If this is the M3U8 URL or Source URL, sync DDL Index 
-      if (input === elements.currentM3u8UrlInput || input === elements.currentSourceUrlInput) {
-        syncDDLIndex1WithSourceUrls();
-      }
-
-      setTimeout(refreshScreenshot, 200);
-    }
-  });
-
-  // Auto-exit edit mode when user presses Enter or clicks outside
-  input.addEventListener("blur", () => {
-    if (!input.hasAttribute("readonly")) {
-      console.log("Blur event triggered------------");
-      // Simulate button click to exit edit mode
-      button.click();
-
-    }
-  });
-}
-
-/**
- * Setup Stream Session Listeners (multi-stream)
- * Replaces the old single recordBtn listener.
- */
-function setupRecordStreamListeners() {
-  const addStreamBtn = document.getElementById('addStreamBtn');
-  if (addStreamBtn) {
-    if (addStreamBtn.dataset.bound === '1') return;
-    addStreamBtn.dataset.bound = '1';
-
-    // Hover effect (moved from HTML onmouseenter/onmouseleave — CSP disallows inline handlers)
-    addStreamBtn.addEventListener('mouseenter', () => {
-      addStreamBtn.style.background = 'rgba(239,199,116,0.15)';
-    });
-    addStreamBtn.addEventListener('mouseleave', () => {
-      addStreamBtn.style.background = 'transparent';
-    });
-
-    // Click: register the currently active tab as a new recording session
-    addStreamBtn.addEventListener('click', async () => {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (!tab || tab.url?.startsWith('chrome')) {
-        showError('Cannot record a Chrome internal page. Switch to a video tab first.');
-        return;
-      }
-      await addSession(tab.id, tab.title, tab.url);
-    });
-  }
-}
-
-// ============ STARTUP ============
-
-// Initialize when DOM is ready
+// Start everything when the DOM is fully loaded
 document.addEventListener('DOMContentLoaded', initializePopup);

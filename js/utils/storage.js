@@ -60,17 +60,6 @@ export async function cacheLoginData(userId, dropdownData) {
   }
 }
 
-export async function getYoutubeUrls() {
-  try {
-    //  Retrieve youtube urls from Chrome local storage
-    const cached = await chrome.storage.local.get(["youtube_urls"]);
-    console.log("here are the cached urls", cached);
-    return cached.youtube_urls || [];
-  } catch (error) {
-    console.error("❌ Failed to clear cached data:", error);
-    return null;
-  }
-}
 
 // /**
 //  * Save edited URLs for current tab

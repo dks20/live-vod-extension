@@ -1,4 +1,18 @@
 /* Global Reset */
+/* ─────────────────────────────────────────────────────────────
+   popup.css  –  MediaScan Extension styles
+   Sections:
+     1. Reset
+     2. Layout  (main container, header, sections)
+     3. Buttons (record, stream, default, badge)
+     4. Dropdowns
+     5. Alerts & notifications
+     6. Text fields & inputs
+     7. URL list & toggle row
+     8. Chips & chips containers
+     9. Animations
+   ─────────────────────────────────────────────────────────────
+*/
 * {
   box-sizing: border-box;
   font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
@@ -9,19 +23,295 @@
 
 body {
   padding: 8px;
-  background-color: #f7f8f9;
-  /* Base: Navy 3% for a clean light background */
-  background-image:
-    radial-gradient(at 0% 0%, rgba(159, 194, 204, 0.6) 0px, transparent 60%),
-    /* Sea Blue */
-    radial-gradient(at 100% 0%, rgba(255, 200, 43, 0.4) 0px, transparent 60%),
-    /* Yellow */
-    radial-gradient(at 100% 100%, rgba(252, 147, 76, 0.35) 0px, transparent 60%),
-    /* Orange */
-    radial-gradient(at 0% 100%, rgba(17, 74, 84, 0.3) 0px, transparent 60%);
-  /* Teal */
-  background-attachment: fixed;
+  background-color: rgb(20, 37, 74);
+  /* Simple darkblue background */
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
 }
+
+/* ── 2. LAYOUT ──────────────────────────────────────────────── */
+
+/* Outer card that wraps the entire popup */
+.main-container {
+  position: relative;
+  width: 100%;
+  padding: 12px;
+  background-color: rgb(20, 37, 74);
+  border-radius: 12px;
+  box-shadow: 0 4px 30px rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Top bar: logo on the left, Live/VOD toggle on the right */
+.app-header {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-radius: 10px;
+  padding: 5px;
+  border: 1px solid #efc774;
+  border-bottom: 2px solid #f0b33e;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  margin-bottom: 10px;
+}
+
+/* Logo + app name pill */
+.app-logo-wrapper {
+  display: flex;
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid rgba(13, 36, 75, 0.12);
+  border-radius: 8px;
+  padding: 6px 4px;
+}
+
+.app-title {
+  color: #0d244b;
+  margin-left: 10px;
+  font-size: 1.1rem;
+  font-weight: 700;
+  margin-top: 3px;
+  letter-spacing: 0.01em;
+}
+
+/* Live / VOD toggle container */
+.live-vod-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 8px;
+}
+
+.live-vod-label {
+  font-size: 14px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+/* Thin horizontal rule between URL section and form section */
+.section-divider {
+  height: 1px;
+  width: 100%;
+  background-color: rgba(255, 255, 255, 0.2);
+}
+
+/* Active streams panel (LIVE mode) */
+.stream-sessions-panel {
+  margin-bottom: 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(239, 199, 116, 0.35);
+  background: rgba(255, 255, 255, 0.04);
+  padding: 5px 10px;
+}
+
+.stream-sessions-header {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.stream-sessions-title {
+  color: #efc774;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.stream-sessions-subtitle {
+  font-weight: 400;
+  color: #fff;
+}
+
+.add-stream-btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 12px;
+  border-radius: 16px;
+  border: 1px solid #efc774;
+  background: transparent;
+  color: #efc774;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.upload-queue-info {
+  margin-top: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #fbbf24;
+  min-height: 14px;
+}
+
+
+/* Individual URL input fields (infringing, source, m3u8) */
+.url-field {
+  margin-top: 14px;
+  position: relative;
+}
+
+/* Flex row containing the input label and the small refresh button */
+.label-row-with-refresh {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 2px;
+}
+
+/* Premium circular-spin refresh icon */
+.refresh-icon-btn {
+  cursor: pointer;
+  font-size: 15px;
+  color: #efc774;
+  font-weight: bold;
+  /* user-select: none;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+  opacity: 0.8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center; */
+}
+
+.refresh-icon-btn:hover {
+  opacity: 1;
+  transform: rotate(45deg);
+}
+
+.refresh-icon-btn:active {
+  transform: scale(0.9) rotate(90deg);
+}
+
+/* Row that holds the source/m3u8 textarea + edit button side by side */
+.source-url-row {
+  display: flex;
+  align-items: center;
+}
+
+.source-url-input-wrap {
+  flex: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+/* '+' button to expand multi-URL input */
+.add-url-btn {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  cursor: pointer;
+  font-weight: bold;
+  font-size: 22px;
+  color: #0d244b;
+  user-select: none;
+  z-index: 10;
+}
+
+.edit-btn {
+  margin-left: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  background: #ff9728;
+  color: #fff;
+  transition: all 0.2s ease;
+  border-radius: 6px;
+}
+
+/* Multi-URL paste area */
+.extra-url-container {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.url-counter {
+  font-size: 18px;
+  font-weight: bold;
+  color: #ff9728;
+  padding-top: 8px;
+  white-space: nowrap;
+  min-width: 20px;
+  text-align: center;
+}
+
+/* Default preset buttons row (top of form section) */
+.default-btn-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-bottom: 10px;
+  margin-top: 2px;
+}
+
+/* Season + Episode / DDL 2 + 3 side-by-side rows */
+.inline-fields-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.inline-fields-row .input-group {
+  flex: 1;
+}
+
+/* Subtle white text headings inside the form */
+.section-label {
+  color: #ffffff;
+  margin: 0;
+}
+
+/* Video preview container */
+.video-preview-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.close-preview-btn {
+  padding: 4px 8px;
+  background: red;
+}
+
+.video-preview {
+  width: 100%;
+  max-height: 280px;
+  background: #000;
+  border-radius: 6px;
+}
+
+/* Submit button wrapper */
+.submit-row {
+  margin-top: 15px;
+  border-top: 1px solid #e9ecef;
+  padding-top: 12px;
+}
+
+.submit-row .btn {
+  width: 100%;
+}
+
+/* Inline toggle label + switch */
+.toggle-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ── 3. BUTTONS ─────────────────────────────────────────────── */
 
 #recordBtn {
   display: flex;
@@ -90,9 +380,20 @@ body {
 
 /* ── Multi-stream session row REC dot pulse ─────────────────────────────── */
 @keyframes recPulse {
-  0%   { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
-  70%  { transform: scale(1);    box-shadow: 0 0 0 4px rgba(239, 68, 68, 0); }
-  100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+  0% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
+  }
+
+  70% {
+    transform: scale(1);
+    box-shadow: 0 0 0 4px rgba(239, 68, 68, 0);
+  }
+
+  100% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0);
+  }
 }
 
 /* Session row hover highlight */
@@ -108,7 +409,21 @@ body {
   margin-top: 10px;
 }
 
-/* Input Group Styling */
+
+/* Marketplace Fields Grid (smaller columns to fit panel width) */
+#marketplaceFieldsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)) !important;
+  gap: 8px 12px;
+  margin-top: 12px;
+}
+
+/* Force Listing Title and Shop URL to take up full row width */
+#listingTitleContainer,
+#shopUrlContainer {
+  grid-column: 1 / -1 !important;
+}
+
 .input-group {
   position: relative;
   background: transparent;
@@ -474,9 +789,18 @@ body {
 }
 
 .default-action-btn--danger {
-  border: 1px solid rgba(255,255,255,0.35);
+  border: 1px solid rgba(255, 255, 255, 0.35);
   color: #ffffff;
   background: #1a3a6b;
+}
+
+.default-action-btn--info {
+  border: 1px solid #38bdf8;
+  color: #38bdf8;
+}
+
+.default-action-btn--info:hover {
+  background: rgba(56, 189, 248, 0.1);
 }
 
 .word-limit {
@@ -487,18 +811,43 @@ body {
 
 /* Default Buttons Styling */
 #markDefaultBtn:hover {
-  background: rgba(74,222,128,0.1);
+  background: rgba(74, 222, 128, 0.1);
   transform: translateY(-1px);
 }
 
 #deleteDefaultBtn:hover {
-  background:#446496;
+  background: #446496;
   transform: translateY(-1px);
 }
 
 #markDefaultBtn:active,
 #deleteDefaultBtn:active {
   transform: translateY(0);
+}
+
+/* Shared style for small badge buttons pinned inside an input field */
+.field-badge-btn {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  background: #ff9728;
+  color: #ffffff;
+  padding: 2px 8px;
+  border: none;
+  border-radius: 0 6px 0 6px;
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 650;
+  z-index: 10;
+  transition: opacity 0.2s ease, transform 0.1s ease;
+}
+
+/* Blue variant for the DDL Extract Domain button */
+.field-badge-btn--blue {
+  background: #0a4b9c;
+  top: 50%;
+  transform: translateY(-50%);
+  right: 1px;
 }
 
 /* Keyword Default Button Styling */
@@ -646,7 +995,8 @@ input[type="text"] {
 }
 
 /* Container for toggle + url list */
-#youtube-section {
+/* Social URL section (was #youtube-section — renamed to reflect all social platforms) */
+#social-url-section {
   margin-top: 10px;
   width: 100%;
 }
@@ -830,4 +1180,33 @@ input[type="text"] {
 /* Custom Red Toggle for Live/VOD */
 .switch input#liveVodToggle:checked+.slider {
   background-color: #ff0000 !important;
+}
+
+/* Scan Page Screen */
+.scan-page-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 30px 20px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px dashed rgba(255, 255, 255, 0.15);
+  border-radius: 12px;
+  text-align: center;
+  margin: auto;
+  /* Centers the card horizontally and vertically */
+  box-shadow: inset 0 0 12px rgba(255, 255, 255, 0.02);
+}
+
+.scan-btn {
+  width: 100%;
+  min-width: 160px;
+  max-width: 200px;
+  padding: 10px 20px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  border-radius: 8px;
+  transition: all 0.25s ease;
 }
