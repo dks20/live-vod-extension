@@ -42,8 +42,8 @@ async function loadSelectorConfig() {
     const cached = await chrome.storage.local.get(["selectorConfig", "selectorConfigFetchedAt"]);
     const now = Date.now();
     const isCacheValid = cached.selectorConfig &&
-                         cached.selectorConfigFetchedAt &&
-                         (now - cached.selectorConfigFetchedAt) < REMOTE_CACHE_DURATION_MS;
+        cached.selectorConfigFetchedAt &&
+        (now - cached.selectorConfigFetchedAt) < REMOTE_CACHE_DURATION_MS;
 
     if (isCacheValid) {
         console.log("[DomScraper] Using cached remote config.");
@@ -187,6 +187,45 @@ function _runSelectorsInPage(rules) {
     const result = {};
     const doc = document;
 
+    // Helper to calculate viewport visibility score for elements.
+    // Higher score means the element covers more area and is closer to the vertical center of the viewport.
+    function getViewportScore(el) {
+        const rect = el.getBoundingClientRect();
+        const windowHeight = window.innerHeight || document.documentElement.clientHeight;
+        const windowWidth = window.innerWidth || document.documentElement.clientWidth;
+
+        // If completely off-screen, it gets 0 score
+        if (rect.bottom < 0 || rect.top > windowHeight || rect.right < 0 || rect.left > windowWidth) {
+            return 0;
+        }
+
+        // Calculate visible dimensions within viewport
+        const visibleHeight = Math.min(rect.bottom, windowHeight) - Math.max(rect.top, 0);
+        const visibleWidth = Math.min(rect.right, windowWidth) - Math.max(rect.left, 0);
+        const visibleArea = visibleHeight * visibleWidth;
+
+        // Distance from center of viewport (vertical center is best indicator)
+        const viewportCenterY = windowHeight / 2;
+        const elementCenterY = rect.top + rect.height / 2;
+        const distanceToCenter = Math.abs(elementCenterY - viewportCenterY);
+
+        return visibleArea / (1 + distanceToCenter);
+    }
+
+    // Determine the root container.
+    // If a modal dialog or overlay is open and visible on screen (e.g. "See ad details" dialog on Meta Ads Library),
+    // restrict our scraping to elements inside that active modal container.
+    let rootContainer = doc;
+    let dialogs = [...doc.querySelectorAll('[role="dialog"], [class*="modal"], [class*="dialog"]')];
+    dialogs = dialogs.filter(dialog => {
+        const isVisible = dialog.offsetWidth > 0 || dialog.offsetHeight > 0 || dialog.getClientRects().length > 0;
+        return isVisible && dialog.innerText && dialog.innerText.trim().length > 50;
+    });
+    if (dialogs.length > 0) {
+        dialogs.sort((a, b) => getViewportScore(b) - getViewportScore(a));
+        rootContainer = dialogs[0];
+    }
+
     for (const [fieldName, fieldConfig] of Object.entries(rules)) {
         // Skip comment/readme keys
         if (fieldName.startsWith("_")) continue;
@@ -195,14 +234,21 @@ function _runSelectorsInPage(rules) {
 
         const { selector, attribute, skip_values = [], contains_text, extract_after, extract_regex, regex_match } = fieldConfig;
 
-        const elements = [...doc.querySelectorAll(selector)];
+        // Query matching elements only inside the active container (modal or full document)
+        let elements = [...rootContainer.querySelectorAll(selector)];
+
+        // Filter out completely hidden elements
+        elements = elements.filter(el => {
+            return el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0;
+        });
+
+        // Sort elements by their viewport score (highest/most-centered first).
+        // This ensures on feeds with multiple visible listings/ads, we scrape the one currently in view.
+        elements.sort((a, b) => getViewportScore(b) - getViewportScore(a));
+
         let found = "";
 
         for (const el of elements) {
-            // Skip elements that are hidden in SPAs (like old cached Facebook views)
-            const isVisible = el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0;
-            if (!isVisible) continue;
-
             let value = attribute === "innerText"
                 ? (el.innerText || "").trim()
                 : (el.getAttribute(attribute) || "").trim();

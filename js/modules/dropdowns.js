@@ -8,7 +8,9 @@
 * - Client-specific validation (Nagra clients)
 */
 
-import { DROPDOWN_TYPES, CSS_CLASSES, SUCCESS_MESSAGES, isSportsPlatform, getCurrentPlatform } from '../config.js';
+import { DROPDOWN_TYPES, CSS_CLASSES, SUCCESS_MESSAGES } from '../config.js';
+import { isSportsPlatform } from '../platforms.js';
+import { getCurrentPlatform } from '../state.js';
 import { displaySuccessMessage, displayLoadingErrorMessage, hideLoadingMessage } from '../utils/ui.js';
 import { saveDropdownDefaults, loadDropdownDefaults, deleteDropdownDefaults, checkIsNagraClient, deleteKeywordDefault } from '../utils/storage.js';
 import { fetchAssets } from '../../api.js';
@@ -167,7 +169,7 @@ function hideDropdownMenu(type) {
 
 /**
  * Select dropdown item
- */
+*/
 async function selectDropdownItem(type, id, label) {
   const state = dropdownStates[type];
   if (!state) return;

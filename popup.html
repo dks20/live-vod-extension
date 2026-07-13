@@ -116,7 +116,8 @@
 
       <!-- Default preset buttons (top right) -->
       <div class="default-btn-row">
-        <button id="refreshDropdownsBtn" class="default-action-btn default-action-btn--info" title="Refresh dropdown options from server">
+        <button id="refreshDropdownsBtn" class="default-action-btn default-action-btn--info"
+          title="Refresh dropdown options from server">
           ⟳ Refresh Data
         </button>
         <button id="markDefaultBtn" class="default-action-btn default-action-btn--success" style="display:none;">
@@ -355,6 +356,14 @@
         </div>
       </div>
 
+      <!-- Re-scan button row (shown only for marketplace platforms) -->
+      <div id="rescanMarketplaceRow" style="display:none; margin-top: 12px; margin-bottom: 4px; text-align: right;">
+        <button id="rescanMarketplaceBtn" class="default-action-btn default-action-btn--success" type="button"
+          style="width: auto; padding: 4px 12px; display: inline-flex; align-items: center; gap: 4px;">
+          ⟳ Re-scan
+        </button>
+      </div>
+
       <!-- Marketplace Fields (Listing Title, Shop URL, Seller Name, Listing Price, Listing Currency, Seller Rating, Seller Country, Discount) -->
       <div class="dropdown-grid" id="marketplaceFieldsGrid" style="display:none; margin-top: 12px;">
         <!-- Listing Title -->
@@ -435,6 +444,28 @@
 
         <!-- List of saved social URLs (rendered by dom.js) -->
         <div class="url-box" id="social-url-list" contenteditable="true"></div>
+
+        <!-- Screenshot mode: capture per URL, or one shared screenshot for all URLs -->
+        <div id="screenshotModeSection">
+          <div class="ss-section-label">Screenshots</div>
+          <div class="ss-segmented">
+            <label class="ss-segment is-active">
+              <input type="radio" name="ssMode" value="per-url" checked>
+              <span>Each URL</span>
+            </label>
+            <label class="ss-segment">
+              <input type="radio" name="ssMode" value="one-for-all">
+              <span>Same profile</span>
+            </label>
+          </div>
+
+          <div id="oneForAllSection" class="ss-capture-card">
+            <label class="user-label">Profile URL (from current tab)</label>
+            <div id="profileUrlDisplay" class="ss-url-display">—</div>
+            <button type="button" id="captureProfileBtn">Capture Screenshot</button>
+            <img id="profileScreenshotPreview">
+          </div>
+        </div>
       </div>
 
       <!-- ── Screenshot Preview (sports platforms only) ───────────── -->

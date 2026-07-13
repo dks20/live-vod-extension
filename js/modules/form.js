@@ -16,15 +16,9 @@
  */
 
 // ---- Platform helpers and constants ----
-import {
-    PLATFORMS,
-    ELEMENT_IDS,
-    isSocialPlatform,
-    isSportsPlatform,
-    isMarketplacePlatform,
-    isToggled,
-    getPlatformConfig
-} from '../config.js';
+import { ELEMENT_IDS } from '../config.js';
+import { PLATFORMS, isSocialPlatform, isSportsPlatform, isMarketplacePlatform, getPlatformConfig } from '../platforms.js';
+import { isToggled } from '../state.js';
 import { saveKeywordDefault, loadKeywordDefault, deleteKeywordDefault } from '../utils/storage.js';
 import {
     displayErrorMessage as showError,
@@ -52,7 +46,7 @@ import { elements } from './dom.js';
  *  - Social platforms (YouTube / Instagram / Facebook) include platform-specific
  *    fields (e.g. qualityOfPrint, subtitleLanguage) and an optional single-URL
  *    array when in "Single" toggle mode.
- *  - Sports platforms (VOD / LIVE) include source URL, M3U8 URL, note, DDL
+ *  - Sports platforms (VOD / LIVE) include source URL, M3U8 URL, note, DDL     
  *    fields, and extra source URLs.
  *  - Any other platform returns only the base fields.
  *
@@ -65,20 +59,25 @@ import { elements } from './dom.js';
  */
 export function getFormData(platform = 'vod', dependencies = {}) {
     const { userId = null, getSelectedSourceUrl } = dependencies;
+    const config = getPlatformConfig(platform);
+    const hasClientShare = config?.ui?.dropdowns?.clientShare?.[0] !== false;
 
     // ------------------------------------------------------------------
     // BASE FIELDS — common across all platforms
     // ------------------------------------------------------------------
     const formData = {
-        userId,                                                   // Authenticated user ID
+        userId,                                                   // Authenticated user ID     
         clientId: getSelectedValue('client'),              // Selected client
         assetId: getSelectedValue('asset'),               // Selected asset / title
         infringementId: getSelectedValue('infringement'),        // Type of infringement
-        clientShare: getSelectedValue('clientShare'),         // Rights share (Yes/No)
         keyword: document.getElementById('keywordInput')?.value || '',
         season: document.getElementById('seasonInput')?.value?.trim() || null,
         episode: document.getElementById('episodeInput')?.value?.trim() || null,
     };
+
+    if (hasClientShare) {
+        formData.clientShare = getSelectedValue('clientShare');
+    }
 
     // Marketplace platforms do not require countryId and audioLanguageId
     if (!isMarketplacePlatform(platform)) {
@@ -97,7 +96,7 @@ export function getFormData(platform = 'vod', dependencies = {}) {
     // ------------------------------------------------------------------
     if (isSocialPlatform(platform)) {
         const config = getPlatformConfig(platform);
-        
+
         // List of all possible optional social fields
         const allSocialFields = ['qualityOfPrint', 'tvChannel', 'subtitleLanguage'];
 
@@ -105,11 +104,11 @@ export function getFormData(platform = 'vod', dependencies = {}) {
         // If a field is NOT listed in the platform's hiddenFields, we extract it.
         const socialPayload = allSocialFields.reduce((acc, fieldName) => {
             const fieldId = `${fieldName}Id`;
-            
+
             // Check if this field is explicitly hidden in the registry
-            const isHidden = config?.hiddenFields?.includes(fieldName) || 
-                             config?.hiddenFields?.includes(fieldId);
-                             
+            const isHidden = config?.hiddenFields?.includes(fieldName) ||
+                config?.hiddenFields?.includes(fieldId);
+
             if (!isHidden) {
                 acc[fieldId] = getSelectedValue(fieldName);
             }
@@ -126,9 +125,21 @@ export function getFormData(platform = 'vod', dependencies = {}) {
     }
 
     // ------------------------------------------------------------------
-    // MARKETPLACE PLATFORM FIELDS (Facebook Marketplace / eBay / Amazon)
+    // MARKETPLACE PLATFORM FIELDS (Facebook Marketplace / eBay / Amazon / Meta Ads)
     // ------------------------------------------------------------------
     if (isMarketplacePlatform(platform)) {
+        // Meta Ads only captures the advertiser profile URL and name
+        if (platform === 'meta-ads') {
+            return {
+                ...formData,
+                singleSend: true,
+                infringingUrl: currentInfringingUrl,
+                shopUrl: document.getElementById('shopUrlInput')?.value?.trim() || '',
+                sellerName: document.getElementById('sellerNameInput')?.value?.trim() || '',
+            };
+        }
+
+        // All other marketplace platforms: full payload
         return {
             ...formData,
             singleSend: true, // Marketplace platforms always submit a single URL
@@ -144,6 +155,7 @@ export function getFormData(platform = 'vod', dependencies = {}) {
             discount: document.getElementById('discountInput')?.value?.trim() || '',
         };
     }
+
 
     // ------------------------------------------------------------------
     // SPORTS PLATFORM FIELDS (VOD / LIVE)
@@ -282,4 +294,20 @@ export async function setupKeywordDefault() {
 
     await loadKeywordDefaultValue();
     await updateKeywordButtonVisibility();
+}
+
+// ------------------------------------------------------------------
+// Appends every entry from a plain object onto a FormData instance.
+// Arrays → one append per value; null / undefined / "" are skipped.
+// Shared by api.js and background/screenshot.js when building
+// multipart POST payloads — single place so the skip rules stay consistent.
+// ------------------------------------------------------------------
+export function appendObjectToFormData(formData, obj) {
+    Object.entries(obj).forEach(([key, value]) => {
+        if (Array.isArray(value)) {
+            value.forEach(v => formData.append(key, v));
+        } else if (value !== null && value !== undefined && value !== '') {
+            formData.append(key, value);
+        }
+    });
 }

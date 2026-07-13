@@ -1210,3 +1210,128 @@ input[type="text"] {
   border-radius: 8px;
   transition: all 0.25s ease;
 }
+
+
+/* ── 10. SCREENSHOT MODE (per-URL vs one-for-all) ─────────────────────────── */
+
+#screenshotModeSection {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.ss-section-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55);
+  margin-bottom: 6px;
+}
+
+/* Segmented pill toggle — two halves of a single bar */
+.ss-segmented {
+  display: flex;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 3px;
+}
+
+.ss-segment {
+  flex: 1;
+  position: relative;
+  text-align: center;
+}
+
+/* Hide the radio input — the styled span is the visible target */
+.ss-segment input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ss-segment span {
+  display: block;
+  padding: 7px 4px;
+  border-radius: 7px;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  user-select: none;
+}
+
+.ss-segment:hover span {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+/* Selected half: brand orange background, white text, subtle lift */
+.ss-segment.is-active span {
+  background: #ff9728;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(255, 151, 40, 0.35);
+}
+
+/* Capture card — matches the stream-sessions-panel pattern */
+#oneForAllSection {
+  display: none;
+  margin-top: 8px;
+  padding: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(239, 199, 116, 0.35);
+  border-radius: 10px;
+}
+
+#oneForAllSection .user-label {
+  margin-bottom: 4px;
+  display: block;
+}
+
+.ss-url-display {
+  width: 100%;
+  min-height: 32px;
+  font-size: 0.78rem;
+  padding: 7px 10px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #efc774;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  margin-bottom: 8px;
+  word-break: break-all;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+#captureProfileBtn {
+  background: #ff9728;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  padding: 7px 14px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s ease, transform 0.15s ease;
+}
+
+#captureProfileBtn:hover:not(:disabled) {
+  background: #ffc82b;
+  transform: translateY(-1px);
+}
+
+#captureProfileBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+#profileScreenshotPreview {
+  display: none;
+  margin-top: 8px;
+  max-width: 100%;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}

@@ -5,12 +5,6 @@ export const REQUIRED_FORM_FIELDS_FOR_SPORTS = [
     'infringingUrl', 'sourceUrl', 'keyword'
 ];
 
-export const REQUIRED_FORM_FIELDS_FOR_SOCIALMEDIA = [
-    'userId', 'clientId', 'assetId', 'countryId',
-    'audioLanguageId', 'infringementId', 'clientShare',
-    'keyword'
-];
-
 /**
  * The Central Platform Registry
  * To add a new platform, simply add a block here.
@@ -49,6 +43,26 @@ export const PLATFORM_REGISTRY = {
 
         supportsAutoScreenshot: true,
         requiredFields: ['userId', 'clientId', 'assetId', 'infringementId', 'keyword', 'sellerName', 'shopUrl', 'listingPrice', 'listingCurrency'],
+        hiddenFields: []
+    },
+    'meta-ads': {
+        id: 'meta-ads',
+        category: 'marketplace',
+        // NOTE: must be checked before the generic 'facebook' entry
+        urlRegex: /^https?:\/\/(www\.)?facebook\.com\/ads\/library\/?.*$/,
+
+        urlExtractionRegex: /(?:https?:\/\/)?(?:www\.)?facebook\.com\/ads\/library\/?[^\s]*/g,
+        normalizeUrlMatch: (m) => {
+            return m[0]; // keep the full Ads Library URL as-is
+        },
+
+        supportsAutoScreenshot: true,
+        // Meta Ads only needs profile URL (shopUrl) and advertiser name (sellerName)
+        requiredFields: ['userId', 'clientId', 'assetId', 'infringementId', 'keyword', 'sellerName', 'shopUrl'],
+        // These marketplace fields are hidden for Meta Ads (shown for other marketplaces)
+        hiddenMarketplaceFields: ['listingTitle', 'listingPrice', 'listingCurrency', 'sellerRating', 'sellerCountry', 'discount'],
+        // These dropdowns are hidden for Meta Ads
+        hiddenDropdowns: ['clientShare', 'sellerCountry', 'qualityOfPrint'],
         hiddenFields: []
     },
     facebook: {
@@ -99,10 +113,9 @@ export const PLATFORM_REGISTRY = {
         category: 'social',
         urlRegex: /^https?:\/\/(www\.)?instagram\.com\/.*$/,
 
-        urlExtractionRegex: /(?:https?:\/\/)?(?:www\.)?instagram\.com\/(?:[^\/]+\/)?(?:p|reel)\/([A-Za-z0-9_-]+)/g,
+        urlExtractionRegex: /(?:https?:\/\/)?(?:www\.)?instagram\.com\/(?:[^\/]+\/)?(?:p|reels?)(?:\/([A-Za-z0-9_-]+))?\/?(?:\?[^\s]*)?/g,
         normalizeUrlMatch: (m) => {
-            const type = m[0].includes("/reel/") ? "reel" : "p";
-            return `https://www.instagram.com/${type}/${m[1]}/`;
+            return m[0];
         },
 
         supportsAutoScreenshot: true,
@@ -199,6 +212,7 @@ Object.entries(PLATFORM_REGISTRY).forEach(([id, config]) => {
             }
         };
     } else if (config.category === 'marketplace') {
+        const hiddenDropdowns = config.hiddenDropdowns || [];
         config.ui = {
             showLiveVodContainer: false,
             showBatchUrlSection: false,
@@ -212,16 +226,16 @@ Object.entries(PLATFORM_REGISTRY).forEach(([id, config]) => {
             dropdowns: {
                 client: [true, true],
                 asset: [true, true],
-                country: [false, false],       // Not used on marketplace
-                sellerCountry: [true, false],  // Marketplace-specific seller country
+                country: [false, false],
+                sellerCountry: hiddenDropdowns.includes('sellerCountry') ? [false, false] : [true, false],
                 audioLanguage: [false, false],
                 infringement: [true, true],
-                clientShare: [true, false],
+                clientShare: hiddenDropdowns.includes('clientShare') ? [false, false] : [true, false],
                 searchEngine: [false, false],
                 websiteLanguage: [false, false],
                 tvChannel: [false, false],
                 subtitleLanguage: [false, false],
-                qualityOfPrint: [true, false]
+                qualityOfPrint: hiddenDropdowns.includes('qualityOfPrint') ? [false, false] : [true, false]
             }
         };
     } else {
@@ -259,6 +273,7 @@ export const PLATFORMS = {
     YOUTUBE: 'youtube',
     FACEBOOK: 'facebook',
     FACEBOOK_MARKETPLACE: 'facebook_marketplace',
+    META_ADS: 'meta-ads',
     EBAY: 'ebay',
     AMAZON: 'amazon',
     INSTAGRAM: 'instagram',
@@ -270,8 +285,6 @@ export const PLATFORMS = {
 };
 
 export const SOCIAL_PLATFORMS = Object.keys(PLATFORM_REGISTRY).filter(id => PLATFORM_REGISTRY[id].category === 'social');
-export const SPORTS_PLATFORMS = Object.keys(PLATFORM_REGISTRY).filter(id => PLATFORM_REGISTRY[id].category === 'sports');
-export const MARKETPLACE_PLATFORMS = Object.keys(PLATFORM_REGISTRY).filter(id => PLATFORM_REGISTRY[id].category === 'marketplace');
 
 
 

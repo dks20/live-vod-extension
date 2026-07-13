@@ -6,15 +6,9 @@
 // to debug when the UI behaves unexpectedly.
 // ============================================================
 
-import {
-    PLATFORMS,
-    ELEMENT_IDS,
-    isSocialPlatform,
-    isMarketplacePlatform,
-    getPlatformConfig,
-    setCapturedScreenshot,
-    getCurrentPlatform
-} from '../config.js';
+import { ELEMENT_IDS } from '../config.js';
+import { PLATFORMS, isSocialPlatform, isMarketplacePlatform, getPlatformConfig } from '../platforms.js';
+import { setCapturedScreenshot } from '../state.js';
 
 
 
@@ -26,9 +20,6 @@ import {
     displaySuccessMessage as showSuccess
 } from '../utils/ui.js';
 
-import { exportFailedJobsToCSV } from '../utils/csvExport.js';
-import { deleteJob, getAllJobs } from '../utils/storage.js';
-
 
 // ============================================================
 // CACHED ELEMENT REFERENCES
@@ -36,7 +27,7 @@ import { deleteJob, getAllJobs } from '../utils/storage.js';
 // getElementById repeatedly throughout the code.
 // ============================================================
 
-export const elements = {
+export const elements = typeof document !== 'undefined' ? {
     refreshUrlsBtn: document.getElementById("refreshUrlsBtn"),
     infringingUrlContainer: document.getElementById("infringingUrlContainer"),
     currentInfringingUrlInput: document.getElementById("currentInfringingUrlInput"),
@@ -66,7 +57,8 @@ export const elements = {
     scanPageBtn: document.getElementById("scanPageBtn"),
     urlCaptureSection: document.getElementById("url-capture-section"),
     formSection: document.getElementById("form-section"),
-};
+} : {};
+
 
 
 // ============================================================
@@ -151,7 +143,7 @@ export function displayUi(platform, currentUrl = "") {
 
     _applyLayoutSections(ui);           // Step 1: show/hide main layout sections
     _applyTextInputs(ui, platform);      // Step 2: show/hide sports and social text inputs
-    _applyMarketplaceFields(ui);         // Step 3: show/hide marketplace-specific fields
+    _applyMarketplaceFields(ui, platform); // Step 3: show/hide marketplace-specific fields
 
     // Step 4: record button — only visible on LIVE sports
     const recordBtn = document.getElementById("recordBtn");
@@ -212,33 +204,66 @@ function _applyTextInputs(ui, platform) {
 }
 
 // --- Step 3: Marketplace-specific fields ---
-// Shows/hides the marketplace fields grid and marks which inputs are required.
-function _applyMarketplaceFields(ui) {
+// Shows/hides the marketplace fields grid.
+// For meta-ads: only shopUrl + sellerName are shown.
+// For all other marketplaces: all fields are shown.
+function _applyMarketplaceFields(ui, platform) {
     const gridEl = document.getElementById("marketplaceFieldsGrid");
     if (!gridEl) return;
 
-    // All marketplace text inputs, with a flag to mark whether each is required
-    const inputs = [
-        { id: 'listingTitleInput', required: true },
-        { id: 'sellerNameInput', required: true },
-        { id: 'shopUrlInput', required: true },
-        { id: 'listingPriceInput', required: true },
-        { id: 'listingCurrencyInput', required: true },
-        { id: 'sellerRatingInput', required: false },
-        { id: 'discountInput', required: false } // sellerCountry is a dropdown, not a text input
+    const config = getPlatformConfig(platform);
+    const hiddenForPlatform = config?.hiddenMarketplaceFields || [];
+
+    // All marketplace text inputs (id, required when shown)
+    const allInputs = [
+        { id: 'listingTitleInput', containerId: 'listingTitleContainer', required: true },
+        { id: 'shopUrlInput', containerId: 'shopUrlContainer', required: true },
+        { id: 'sellerNameInput', containerId: 'sellerNameContainer', required: true },
+        { id: 'listingPriceInput', containerId: 'listingPriceContainer', required: true },
+        { id: 'listingCurrencyInput', containerId: 'listingCurrencyContainer', required: true },
+        { id: 'sellerRatingInput', containerId: 'sellerRatingContainer', required: false },
+        { id: 'discountInput', containerId: 'discountContainer', required: false },
     ];
+    // The sellerCountry dropdown container (it's a dropdown, not a plain text input)
+    const sellerCountryGroup = document.querySelector('[data-dropdown="sellerCountry"]')?.closest('.input-group');
 
     if (ui.showMarketplaceFields) {
         gridEl.style.display = "grid";
-        inputs.forEach(({ id, required }) => {
+
+        allInputs.forEach(({ id, containerId, required }) => {
             const el = document.getElementById(id);
-            if (!el) return;
-            required ? el.setAttribute("required", "true") : el.removeAttribute("required");
+            const box = document.getElementById(containerId);
+            const hide = hiddenForPlatform.includes(
+                id.replace('Input', '')  // 'listingTitleInput' → 'listingTitle'
+                    .replace(/([A-Z])/g, s => s.toLowerCase()) // keep camelCase key matching
+            );
+
+            // resolve human-friendly key name the same way hiddenMarketplaceFields is stored
+            const key = id
+                .replace('Input', '')          // 'listingTitleInput' → 'listingTitle'
+                .replace(/Input$/, '');        // safety strip
+
+            const isHidden = hiddenForPlatform.includes(key);
+
+            if (box) box.style.display = isHidden ? 'none' : 'block';
+            if (el) {
+                if (isHidden) {
+                    el.removeAttribute('required');
+                } else {
+                    required ? el.setAttribute('required', 'true') : el.removeAttribute('required');
+                }
+            }
         });
+
+        // Handle sellerCountry dropdown visibility
+        if (sellerCountryGroup) {
+            sellerCountryGroup.style.display = hiddenForPlatform.includes('sellerCountry') ? 'none' : 'block';
+        }
+
     } else {
         gridEl.style.display = "none";
-        inputs.forEach(({ id }) => {
-            document.getElementById(id)?.removeAttribute("required");
+        allInputs.forEach(({ id }) => {
+            document.getElementById(id)?.removeAttribute('required');
         });
     }
 }
@@ -256,9 +281,12 @@ function _applyDropdowns(ui) {
 // --- Step 6: Labels and URL field ---
 // Update the URL input label, pre-fill the URL, and set the submit button text
 function _applyLabelsAndUrl(ui, currentUrl) {
-    // Pre-fill the infringing/listing URL with the current tab's URL
-    if (elements.currentInfringingUrlInput) {
-        elements.currentInfringingUrlInput.value = currentUrl || "Not Found";
+    // Pre-fill the infringing/listing URL with the current tab's URL.
+    // Only overwrite when we have a real URL — when the VOD/LIVE toggle calls
+    // displayUi with an empty string, we preserve the existing tab URL instead
+    // of replacing it with "Not Found".
+    if (elements.currentInfringingUrlInput && currentUrl) {
+        elements.currentInfringingUrlInput.value = currentUrl;
     }
 
     // Update the submit button label (e.g. "Send to Mediascan" vs "Send all to Mediascan")
@@ -329,96 +357,6 @@ export function adjustTextareaRows(textarea, minRows = 1, maxRows = 3) {
     const lineCount = (textarea.value || '').split("\n").filter(l => l.trim().length > 0).length;
     // Clamp between min and max
     textarea.rows = Math.min(maxRows, Math.max(minRows, lineCount || 1));
-}
-
-
-// ============================================================
-// SUBMIT BUTTON VISIBILITY
-// The "Send to Mediascan" button should only appear once every
-// URL in the list has been checked — not before.
-// ============================================================
-
-export function toggleMediaScanButton(total, checked) {
-    const btn = document.getElementById(ELEMENT_IDS.SEND_TO_MEDIASCAN);
-    if (!btn) {
-        console.warn('⚠️ toggleMediaScanButton: submit button not found');
-        return;
-    }
-
-    // Only show when all URLs are verified
-    btn.style.display = (total > 0 && total === checked) ? 'block' : 'none';
-    btn.textContent = "Send to Mediascan";
-}
-
-
-// ============================================================
-// URL COUNTER BAR
-// Shows "Total / Checked / Pending / Failed" above the URL list.
-// Clicking "Failed" exports those jobs to CSV and removes them.
-// ============================================================
-
-export function updateUrlCounts(total, pending, checked, failed, callbacks = {}) {
-    // Create the counter bar if it doesn't exist yet
-    let bar = document.getElementById("urlCountBox");
-    if (!bar) {
-        bar = document.createElement("div");
-        bar.id = "urlCountBox";
-        bar.style.cssText = `margin-bottom: 6px; font-size: 13px; font-weight: 650; color: #ffffff;`;
-
-        // Insert it just above the URL list
-        if (elements.socialUrlList?.parentNode) {
-            elements.socialUrlList.parentNode.insertBefore(bar, elements.socialUrlList);
-        } else {
-            console.warn('⚠️ updateUrlCounts: socialUrlList not found');
-        }
-    }
-
-    // Render the summary — "Failed" becomes a clickable link when > 0
-    bar.innerHTML = `
-        Total: ${total} |
-        Checked: <span style="color:#28a745;">${checked}</span> |
-        Pending: <span style="color:#ffc107;">${pending}</span> |
-        Failed: ${failed > 0
-            ? `<span id="failedCount" style="color:#c30010; cursor:pointer; text-decoration:underline;">${failed}</span>`
-            : `<span style="color:#c30010;">${failed}</span>`
-        }
-    `;
-
-    // Wire up the click handler on the Failed count
-    if (failed > 0) {
-        document.getElementById("failedCount")?.addEventListener("click", async () => {
-            await _handleFailedJobsClick(total, pending, checked, callbacks);
-        });
-    }
-}
-
-// Handles exporting + removing failed jobs when the user clicks "Failed"
-async function _handleFailedJobsClick(total, pending, checked, callbacks) {
-    try {
-        const { allJobs = [], exportFailedJobsToCSV, deleteJob, getCurrentPlatform, showError } = callbacks;
-        const platform = getCurrentPlatform?.() || 'vod';
-        const failedJobs = allJobs.filter(job => job.status === "failed");
-
-        if (!failedJobs.length) {
-            showError?.("No failed URLs found.", 2000);
-            return;
-        }
-
-        // Download failed jobs as a CSV file
-        exportFailedJobsToCSV?.(failedJobs, callbacks);
-
-        // Remove each failed job from the database
-        for (const job of failedJobs) {
-            console.log("🗑️ Removing failed job:", job.url);
-            await deleteJob?.(job.url, platform);
-        }
-
-        // Refresh the counter to show 0 failed
-        updateUrlCounts(total, pending, checked, 0, callbacks);
-    } catch (err) {
-        console.error("❌ Error processing failed jobs:", err);
-        callbacks.showError?.("Couldn't load failed URLs.", 2000);
-    }
 }
 
 
@@ -518,138 +456,6 @@ export function syncDDLIndex1WithSourceUrls() {
     }
 }
 
-
-// ============================================================
-// URL LIST RENDERER
-// Draws the list of saved URLs (pending only) inside the popup.
-// Also updates the counter bar and submit button state.
-// ============================================================
-
-export async function populateSocialUrlList(urls = [], platform = "youtube") {
-    const box = elements.socialUrlList;
-    box.innerHTML = "";
-    document.getElementById('url-capture-section').style.display = "none";
-
-    // Bundle everything the counter bar's callbacks need
-    const counterCallbacks = {
-        allJobs: urls,
-        exportFailedJobsToCSV,
-        deleteJob,
-        getCurrentPlatform,
-        showError,
-        showSuccess
-    };
-
-    // Nothing saved yet
-    if (!urls.length) {
-        box.innerHTML = `<p style="padding:8px;text-align:center;color:#666666;">No URLs saved yet.</p>`;
-        updateUrlCounts(0, 0, 0, 0, counterCallbacks);
-        return;
-    }
-
-    // Count each status type
-    let pendingCount = 0, checkedCount = 0, failedCount = 0;
-    urls.forEach(item => {
-        if (item.status === "pending") pendingCount++;
-        if (item.checked) checkedCount++;
-        if (item.status === "failed") failedCount++;
-    });
-
-    const total = urls.length;
-    const pendingUrls = urls.filter(item => item.status === "pending");
-
-    // All done — nothing left to show
-    if (!pendingUrls.length) {
-        box.innerHTML = `<p style="padding:8px;text-align:center;color:#777;">No pending URLs.</p>`;
-        updateUrlCounts(total, pendingCount, checkedCount, failedCount, counterCallbacks);
-        return;
-    }
-
-    // Small spacer at the top of the list
-    const spacer = document.createElement("div");
-    spacer.innerHTML = "<br>";
-    spacer.style.minHeight = "10px";
-    spacer.contentEditable = true;
-    box.appendChild(spacer);
-
-    // Render one row per pending URL
-    pendingUrls.forEach(item => {
-        const row = _buildUrlRow(item, platform);
-        box.appendChild(row);
-    });
-
-    // Allow right-click on the box to focus it (for keyboard shortcuts)
-    box.addEventListener("contextmenu", (e) => {
-        if (e.target === box || e.target === spacer) box.focus();
-    });
-
-    updateUrlCounts(total, pendingCount, checkedCount, failedCount, counterCallbacks);
-    toggleMediaScanButton(total, checkedCount);
-}
-
-// Builds a single URL row with a link, "New" tag, and delete button
-function _buildUrlRow(item, platform) {
-    const { url, status, checked } = item;
-
-    const row = document.createElement("div");
-    row.style.cssText = `
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding: 6px 8px;
-        border-bottom: 1px solid #eee;
-        font-size: 12px;
-    `;
-
-    // Clickable URL — truncated if too long, opens in new tab
-    const link = document.createElement("a");
-    link.href = url;
-    link.target = "_blank";
-    link.title = url;
-    link.rel = "noopener noreferrer";
-    link.textContent = url.length > 60 ? url.slice(0, 60) + "..." : url;
-    link.style.cssText = `color: #007bff; text-decoration: none; flex: 1; word-break: break-all; cursor: pointer;`;
-    link.addEventListener("click", (e) => { e.preventDefault(); chrome.tabs.create({ url }); });
-
-    // Status area (holds the "New" badge)
-    const statusArea = document.createElement("div");
-    statusArea.style.cssText = "display: flex; align-items: center; gap: 4px;";
-
-    // "New" badge for fresh, unchecked URLs
-    if (status === "pending" && !checked) {
-        const badge = document.createElement("span");
-        badge.textContent = "New";
-        badge.style.cssText = `
-            background: #007bff; color: white; padding: 1px 4px; margin-right: 5px;
-            border-radius: 3px; font-size: 10px; font-weight: 700; border: 1px solid #000;
-        `;
-        statusArea.appendChild(badge);
-    }
-
-    // Delete button — asks for confirmation, then removes from DB and re-renders
-    const delBtn = document.createElement("button");
-    delBtn.textContent = "X";
-    delBtn.style.cssText = `
-        width: 17px; height: 17px; background-color: #000; border: none; color: #fff;
-        font-size: 9px; font-weight: 650; padding: 0px 4px; border-radius: 50px; cursor: default;
-    `;
-    delBtn.onmouseover = () => (delBtn.style.transform = "scale(1.2)");
-    delBtn.onmouseout = () => (delBtn.style.transform = "scale(1)");
-    delBtn.onclick = async () => {
-        if (!confirm("Delete this URL?")) return;
-        try {
-            await deleteJob(url, platform);
-            const updated = await getAllJobs(platform);
-            populateSocialUrlList(updated, platform);
-        } catch (err) {
-            console.error("❌ Error deleting job:", err);
-            alert("Failed to delete. Check console for details.");
-        }
-    };
-
-    row.append(link, statusArea, delBtn);
-    return row;
-}
 
 /**
  * Clear all inputs, screenshots, and selections from the form.

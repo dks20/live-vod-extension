@@ -16,17 +16,17 @@
 import { checkLoginStatus, fetchDropdownData, submitDiscoveryData, validateURLs } from './api.js';
 
 // All constants, state, and platform helpers come from a single config import
+import { ELEMENT_IDS, UI_MESSAGES, ERROR_MESSAGES, DROPDOWN_TYPES, MAX_URLS_LIMIT } from './js/config.js';
+import { PLATFORMS, isSocialPlatform, isSportsPlatform, isMarketplacePlatform, getPlatformConfig, identifyPlatformFromUrl } from './js/platforms.js';
 import {
-  ELEMENT_IDS, PLATFORMS, userId, UI_MESSAGES, ERROR_MESSAGES, DROPDOWN_TYPES,
   setUserId, getUserId,
   getCurrentPlatform, setCurrentPlatform,
-  isSocialPlatform, isSportsPlatform, isMarketplacePlatform,
   isToggled, setToggled,
   getScreenshot,
-  getCapturedVideo, setCapturedVideo, getAllCapturedVideos,
-  indentifyCurrentPage,
-  getPlatformConfig
-} from './js/config.js';
+  getCapturedVideo, setCapturedVideo, getAllCapturedVideos
+} from './js/state.js';
+import { captureScreenshotWithRetry, getSystemTimeUTC } from './js/modules/screenshots.js';
+import { addTextOverlay } from './js/utils/ui.js';
 
 import {
   displayErrorMessage as showError,
@@ -36,7 +36,7 @@ import {
   hideErrorContainer
 } from './js/utils/ui.js';
 
-import { getCachedLoginData, cacheLoginData, addJob, getAllJobs } from './js/utils/storage.js';
+import { getCachedLoginData, cacheLoginData, addJob, getAllJobs, clearAllJobs } from './js/utils/storage.js';
 
 import {
   validateFormData,
@@ -55,10 +55,8 @@ import {
   restoreAudioLanguageDefault
 } from './js/modules/dropdowns.js';
 
+import { refreshScreenshot } from './js/modules/screenshots.js';
 import {
-  getSystemTimeUTC,
-  captureScreenshotWithRetry,
-  refreshScreenshot,
   addSession,
   handleRecordForSession,
   checkAllSessionStates,
@@ -73,19 +71,48 @@ import {
   hideElements, showElements,
   toggleGroupDisplay,
   displayUi,
-  toggleMediaScanButton,
-  updateUrlCounts,
   adjustTextareaRows,
-  populateSocialUrlList,
   initializeDDLDomainExtraction,
   syncDDLIndex1WithSourceUrls,
   clearFormInputs
 } from './js/modules/dom.js';
+import {
+  toggleMediaScanButton,
+  updateUrlCounts,
+  populateSocialUrlList
+} from './js/modules/urlList.js';
 
 import { resetToggleToBatchMode, setupToggle, setupLiveVodListener } from './js/modules/toggle.js';
 import { getFormData, setupKeywordDefault, updateKeywordButtonVisibility } from './js/modules/form.js';
 import { autoFillMarketplaceFromAI } from './js/modules/aiExtractor.js';
 
+
+// Cached screenshot for "same profile" mode — used when user chooses one shared
+// screenshot for all URLs in a batch. Null until the user captures one.
+let profileScreenshotDataUrl = null;
+
+function getScreenshotMode() {
+  const checked = document.querySelector('input[name="ssMode"]:checked');
+  return checked ? checked.value : 'per-url';
+}
+
+// Reset to per-URL default and clear the capture card. Called on tab switch,
+// Scan Page click, and after automation completes.
+function resetScreenshotModeState() {
+  const perUrlRadio = document.querySelector('input[name="ssMode"][value="per-url"]');
+  if (perUrlRadio && !perUrlRadio.checked) {
+    perUrlRadio.checked = true;
+    perUrlRadio.dispatchEvent(new Event('change'));
+  } else {
+    const card = document.getElementById('oneForAllSection');
+    if (card) card.style.display = 'none';
+  }
+  profileScreenshotDataUrl = null;
+  const previewImg = document.getElementById('profileScreenshotPreview');
+  if (previewImg) { previewImg.src = ''; previewImg.style.display = 'none'; }
+  const urlDisplay = document.getElementById('profileUrlDisplay');
+  if (urlDisplay) urlDisplay.textContent = '—';
+}
 
 // ============================================================
 // ERROR HANDLER
@@ -154,6 +181,8 @@ function showScanScreen() {
   elements.formSection.style.display = 'none';
   if (elements.liveVodContainer) elements.liveVodContainer.style.display = 'none';
   elements.scanPageSection.style.display = 'block';
+  const rescanRow = document.getElementById("rescanMarketplaceRow");
+  if (rescanRow) rescanRow.style.display = "none";
 }
 
 
@@ -168,13 +197,17 @@ async function performScan() {
     // Clear old inputs and screenshots from previous scans first
     clearFormInputs({ onSetupKeywordDefault: setupKeywordDefault });
 
+    // Reset the screenshot mode toggle so a one-for-all capture from the
+    // previous page doesn't carry over (it would be from the wrong profile).
+    resetScreenshotModeState();
+
     // Restore audio language default (if set). clearFormInputs wipes it,
     // so we put it back before drawing the UI for the new platform.
     await restoreAudioLanguageDefault();
 
     elements.scanPageSection.style.display = 'none';
 
-    let platform = indentifyCurrentPage(currentUrl) || PLATFORMS.VOD;
+    let platform = identifyPlatformFromUrl(currentUrl) || PLATFORMS.VOD;
     if (isSportsPlatform(platform) && elements.liveVodToggle?.checked) {
       platform = PLATFORMS.LIVE;
     }
@@ -192,6 +225,9 @@ async function performScan() {
     elements.urlCaptureSection.style.display = 'block';
     elements.formSection.style.display = 'block';
 
+    const rescanRow = document.getElementById("rescanMarketplaceRow");
+    if (rescanRow) rescanRow.style.display = "none";
+
     if (isSocialPlatform(platform)) {
       const urls = await getAllJobs(platform);
       populateSocialUrlList(urls, platform);
@@ -203,8 +239,9 @@ async function performScan() {
       if (elements.currentInfringingUrlInput) {
         elements.currentInfringingUrlInput.value = currentUrl;
       }
+      if (rescanRow) rescanRow.style.display = "block";
+      // Generic auto-fill — works for all marketplaces using selectors in marketplace-selectors.json.
       await autoFillMarketplaceFromAI();
-      // Capture a fresh screenshot of the listing page
       await refreshScreenshot();
     }
 
@@ -235,6 +272,10 @@ async function handleTabContextChange(tabId, url) {
     // Clear old form values so they don't leak into the next page/scan
     clearFormInputs({ onSetupKeywordDefault: setupKeywordDefault });
 
+    // Reset the screenshot mode toggle so stale one-for-all state from the
+    // previous page (captured screenshot, profile URL) doesn't carry over.
+    resetScreenshotModeState();
+
     // Reset to Scan Screen — hides form, sections, and sports-only toggle
     showScanScreen();
     if (elements.currentInfringingUrlInput) {
@@ -253,17 +294,8 @@ async function handleTabContextChange(tabId, url) {
 
 // Listen for messages sent from the background script
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  // Triggered when the user switches tabs or a page finishes loading
   if (message.type === 'TAB_CHANGED') {
-    // Resets the UI back to the clean "Scan Page" state for the new tab URL
     handleTabContextChange(message.tabId, message.url);
-    sendResponse({ received: true });
-  }
-
-  if (message.type === 'JOB_SAVED') {
-    // Refresh the URL list when the background saves a new job
-    const platform = message.platform || getCurrentPlatform();
-    getAllJobs(platform).then(urls => populateSocialUrlList(urls, platform));
     sendResponse({ received: true });
   }
 
@@ -272,13 +304,41 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (tabId) {
       setSessionPreview(tabId, message.previewUrl);
     } else {
-      showVideoPreview(message.previewUrl); // fallback if tabId unavailable
+      showVideoPreview(message.previewUrl);
     }
     sendResponse({ received: true });
   }
 
   if (message.type === 'AUTOMATION_BLOCKED') {
     showError('⏹ ' + (message.reason || 'Stop all stream recordings before running automation.'));
+    sendResponse({ received: true });
+  }
+
+  if (message.type === 'AUTOMATION_COMPLETE') {
+    const ok = message.successCount || 0;
+    const fail = message.failureCount || 0;
+    const btn = document.getElementById('sendToMediaScan');
+    if (fail === 0 && ok > 0) {
+      showSuccess(`${ok} URL${ok === 1 ? '' : 's'} sent successfully.`);
+      if (btn) setButtonState(btn, { text: "Success!", color: "green", resetAfter: 2500 });
+    } else if (ok > 0 && fail > 0) {
+      showError(`${ok} done, ${fail} failed. See the URL list for failed rows.`);
+      if (btn) setButtonState(btn, { text: "Partial Success", color: "orange", resetAfter: 3000 });
+    } else {
+      showError(`All ${fail} URL${fail === 1 ? '' : 's'} failed.`);
+      if (btn) setButtonState(btn, { text: "Failed", color: "red", resetAfter: 2500 });
+    }
+
+    // Refresh the URL list, then reset the screenshot mode toggle so the next
+    // batch starts clean on "Each URL" with no leftover capture state.
+    (async () => {
+      const platform = message.platform || getCurrentPlatform();
+      if (isSocialPlatform(platform)) {
+        const remaining = await getAllJobs(platform);
+        populateSocialUrlList(remaining, platform);
+      }
+      resetScreenshotModeState();
+    })();
     sendResponse({ received: true });
   }
 
@@ -418,17 +478,30 @@ async function handlePasteInUrlBox(event) {
   try {
     const existingJobs = await getAllJobs(platform);
     const existingUrlSet = new Set(existingJobs.map(job => job.url));
+    const currentCount = existingJobs.length;
+    const remainingSlots = MAX_URLS_LIMIT - currentCount;
+
+    if (remainingSlots <= 0) {
+      showError(`Limit reached: You already have ${MAX_URLS_LIMIT} URLs. Please process them before adding more.`, 3500);
+      event.target.innerText = "";
+      return;
+    }
 
     // Skip URLs that are already in the list
     const uniqueNewUrls = newUrls.filter(url => !existingUrlSet.has(url));
 
     if (uniqueNewUrls.length === 0) {
       showSuccess(`All pasted ${platform} URLs already exist.`, 2500);
+      event.target.innerText = "";
       return;
     }
 
-    // Save all new URLs
-    for (const url of uniqueNewUrls) {
+    // Slice to fit within the remaining slots (hard limit of MAX_URLS_LIMIT total)
+    const urlsToAdd = uniqueNewUrls.slice(0, remainingSlots);
+    const discardedCount = uniqueNewUrls.length - urlsToAdd.length;
+
+    // Save all allowed new URLs in the order they were pasted
+    for (const url of urlsToAdd) {
       await addJob(url, platform);
     }
 
@@ -437,7 +510,11 @@ async function handlePasteInUrlBox(event) {
     populateSocialUrlList(updatedJobs, platform);
     elements.socialUrlList.scrollTo({ top: elements.socialUrlList.scrollHeight, behavior: "smooth" });
 
-    showSuccess(`Added ${uniqueNewUrls.length} new ${platform} URL(s).`, 3000);
+    if (discardedCount > 0) {
+      showSuccess(`Added ${urlsToAdd.length} new ${platform} URL(s). ${discardedCount} URL(s) discarded to stay under the ${MAX_URLS_LIMIT} limit.`, 4000);
+    } else {
+      showSuccess(`Added ${urlsToAdd.length} new ${platform} URL(s).`, 3000);
+    }
 
   } catch (error) {
     console.error(`Error processing pasted ${platform} URLs:`, error);
@@ -449,7 +526,37 @@ async function handlePasteInUrlBox(event) {
 
 
 // ============================================================
-// MEDIA COLLECTION (SPORTS)
+// CLEAR ALL URLs (Social Media)
+// Asks the user to confirm, then wipes every URL for the
+// current platform from IndexedDB and refreshes the list.
+// ============================================================
+
+async function handleClearAllUrls() {
+  const platform = getCurrentPlatform()?.toLowerCase();
+  if (!platform) return;
+
+  // Get the current count so we can mention it in the prompt
+  const jobs = await getAllJobs(platform);
+  if (!jobs.length) {
+    showError(`No ${platform} URLs to clear.`, 2000);
+    return;
+  }
+
+  // Confirm before deleting
+  const confirmed = confirm(`Delete all ${jobs.length} ${platform} URL(s)?\n\nThis cannot be undone.`);
+  if (!confirmed) return;
+
+  try {
+    await clearAllJobs(platform);
+    populateSocialUrlList([], platform); // empty the list in the UI
+    showSuccess(`All ${platform} URLs cleared.`, 2500);
+  } catch (err) {
+    console.error('[CLEAR ALL] Failed:', err);
+    showError('Failed to clear URLs. Please try again.', 2500);
+  }
+}
+
+
 // Scans the active tab for iframe, M3U8, TS, and FLV stream URLs.
 // Called when the user clicks "Get URLs".
 // ============================================================
@@ -665,8 +772,29 @@ async function submitYoutubeForm(platform) {
       return;
     }
 
-    // All good — tell the background to open and capture the URLs
-    chrome.runtime.sendMessage({ action: "openAndCapture", platform, originalTabId: currentTabId, formData });
+    const screenshotMode = getScreenshotMode();
+    // Block submit if "same profile" is selected but no screenshot captured yet.
+    if (screenshotMode === 'one-for-all' && !profileScreenshotDataUrl) {
+      showError('Capture a profile screenshot first (one screenshot for all URLs).');
+      setButtonState(submitButton, { text: 'Capture First', color: 'red', shake: true, resetAfter: 1500 });
+      return;
+    }
+
+    // Start background automation. In "same profile" mode, pass the captured
+    // screenshot so the background reuses it for every URL without navigation.
+    setButtonState(submitButton, {
+      text: screenshotMode === 'one-for-all' ? 'Sending…' : 'Starting…',
+      color: 'orange',
+      resetAfter: 3000
+    });
+    chrome.runtime.sendMessage({
+      action: "openAndCapture",
+      platform,
+      originalTabId: currentTabId,
+      formData,
+      screenshotMode,
+      sharedScreenshot: screenshotMode === 'one-for-all' ? profileScreenshotDataUrl : null,
+    });
 
   } catch (error) {
     console.error("[WARN] Network error in submitYoutubeForm:", error);
@@ -796,7 +924,7 @@ function updateUrlCount() {
 // Lets the user add new recording sessions via the "+" button.
 // ============================================================
 
-// Handles the Refresh Data button click
+// Handles the Refresh Dropdown Data button click
 function setupRefreshDropdownListener() {
   const refreshBtn = document.getElementById('refreshDropdownsBtn');
   if (!refreshBtn) return;
@@ -812,7 +940,7 @@ function setupRefreshDropdownListener() {
 
       if (dropdownResult.success) {
         console.log('[REFRESH] Dropdown data successfully fetched from server.');
-        
+
         // 3. Cache the new data in local storage (updating the timestamp as well)
         // Overwriting the cache completely is the cleanest approach because:
         // - It's extremely fast (<2ms).
@@ -821,7 +949,7 @@ function setupRefreshDropdownListener() {
 
         // 4. Populate the dropdown list items with the new data
         loadDropdownData(dropdownResult.data);
-        
+
         // Re-apply styles/validation borders based on the new selections
         refreshAllDropdownStyles();
 
@@ -860,6 +988,34 @@ function setupRecordStreamListeners() {
   });
 }
 
+function setupMarketplaceRescanListener() {
+  const btn = document.getElementById('rescanMarketplaceBtn');
+  if (!btn) return;
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    const originalText = btn.innerHTML;
+    btn.innerHTML = "⟳ Re-scanning...";
+
+    try {
+      // Clear previous inputs first
+      clearFormInputs({ onSetupKeywordDefault: setupKeywordDefault });
+      // Restore default audio language
+      await restoreAudioLanguageDefault();
+      // Re-run DOM scraper autofill
+      await autoFillMarketplaceFromAI();
+      // Refresh the screenshot
+      await refreshScreenshot();
+      showSuccess("Page re-scraped successfully!");
+    } catch (err) {
+      console.error(err);
+      showError("Re-scan failed.");
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = originalText;
+    }
+  });
+}
+
 
 // ============================================================
 // EVENT LISTENERS SETUP
@@ -886,16 +1042,25 @@ function setupFeatureListeners() {
   setupUrlListeners();
   setupKeywordListeners();
   setupFormListeners();
+  setupScreenshotModeListeners();
   setupEditButtons();
-  setupLiveVodListener(displayUi); // pass displayUi so toggle.js doesn't need to import dom.js
+  setupLiveVodListener(displayUi, () => currentUrl); // pass displayUi + URL getter so toggle.js doesn't need to import dom.js or popup.js
   document.getElementById('liveVodToggle')?.addEventListener('change', updateSessionPanelVisibility);
   setupRecordStreamListeners();
   setupRefreshDropdownListener();
+  setupMarketplaceRescanListener();
 }
+
 
 // URL-related listeners (Get URLs button, paste into list, extra source URLs)
 function setupUrlListeners() {
   document.getElementById('refreshUrlsBtn')?.addEventListener('click', getUrlsFromPage);
+
+  // "Clear All" button — appears in the URL counter bar above the list.
+  // Uses event delegation because the button is re-created on every updateUrlCounts call.
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('#clearAllUrlsBtn')) handleClearAllUrls();
+  });
 
   if (elements.socialUrlList) {
     elements.socialUrlList.addEventListener('paste', handlePasteInUrlBox);
@@ -938,7 +1103,74 @@ function setupFormListeners() {
   };
 }
 
+// Wires the screenshot mode toggle (Each URL / Same profile) and the capture button.
+function setupScreenshotModeListeners() {
+  const radios = document.querySelectorAll('input[name="ssMode"]');
+  const oneForAllSection = document.getElementById('oneForAllSection');
+  const profileUrlDisplay = document.getElementById('profileUrlDisplay');
+  const captureBtn = document.getElementById('captureProfileBtn');
+  const previewImg = document.getElementById('profileScreenshotPreview');
+  if (!radios.length || !oneForAllSection) return;
 
+  const getActiveTabUrl = async () => {
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      return tab?.url || '';
+    } catch (_) { return ''; }
+  };
+
+  // Updates the visual highlight on the segmented pill based on which radio is checked.
+  const updatePill = () => {
+    document.querySelectorAll('.ss-segment').forEach(seg => {
+      const radio = seg.querySelector('input[name="ssMode"]');
+      seg.classList.toggle('is-active', radio && radio.checked);
+    });
+  };
+
+  const onModeChange = async () => {
+    updatePill();
+    const mode = getScreenshotMode();
+    if (mode === 'one-for-all') {
+      const url = await getActiveTabUrl();
+      if (profileUrlDisplay) profileUrlDisplay.textContent = url || '—';
+      oneForAllSection.style.display = 'block';
+    } else {
+      oneForAllSection.style.display = 'none';
+      profileScreenshotDataUrl = null;
+      if (previewImg) { previewImg.src = ''; previewImg.style.display = 'none'; }
+    }
+  };
+
+  radios.forEach(r => r.addEventListener('change', onModeChange));
+
+  if (captureBtn) {
+    captureBtn.onclick = async () => {
+      try {
+        captureBtn.disabled = true;
+        captureBtn.textContent = 'Capturing…';
+        const dataUrl = await captureScreenshotWithRetry();
+        // Stamp the profile URL and UTC timestamp directly onto the image.
+        const profileUrl = (profileUrlDisplay?.textContent || '').trim();
+        const overlayText = [
+          profileUrl && profileUrl !== '—' ? `Profile URL: ${profileUrl}` : '',
+          `Captured: ${getSystemTimeUTC()}`
+        ].filter(Boolean).join('\n');
+        profileScreenshotDataUrl = await addTextOverlay(dataUrl, overlayText);
+        if (previewImg) {
+          previewImg.src = profileScreenshotDataUrl;
+          previewImg.style.display = 'block';
+        }
+        showSuccess('Profile screenshot captured — will be reused for all URLs.');
+      } catch (err) {
+        console.error('Profile screenshot failed:', err);
+        showError('Failed to capture screenshot');
+      } finally {
+        captureBtn.disabled = false;
+        captureBtn.textContent = 'Capture Screenshot';
+      }
+    };
+  }
+}
 // ============================================================
 // INITIALISATION
 // Called once when the popup's DOM is ready.

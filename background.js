@@ -9,8 +9,7 @@
 // Everything else lives in focused modules under js/background/ or js/utils/.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { cleanUrl } from './js/utils/ui.js';
-import { setupMessageRouter } from './js/background/messageHandlers.js';
+import { setupMessageRouter } from './js/background/messageRouter.js';
 
 // ── Shared State ──────────────────────────────────────────────────────────────
 // tabId → { tabUrl, lastAny, m3u8, ts, flv, language, iframeSrc }
@@ -30,7 +29,7 @@ chrome.runtime.onInstalled.addListener(() => {
     .catch(err => console.error('Could not set side panel behavior:', err));
 });
 
-// Register the message router (all handler logic lives in messageHandlers.js)
+// Register the message router (handlers live in messageHandlers.js, router in messageRouter.js)
 setupMessageRouter({ tabIdToLatest, isRunning, setRunning, setTabId });
 
 // ── Media URL Regex ───────────────────────────────────────────────────────────
@@ -244,21 +243,6 @@ chrome.tabs.onActivated.addListener(async (activeInfo) => {
 
   // console.log(`Tab activated: ${activeInfo.tabId}`);
   await notifySidePanelOfTabChange(activeInfo.tabId);
-
-  // YouTube content script injection
-  try {
-    const tab = await chrome.tabs.get(activeInfo.tabId);
-    if (!tab.url?.includes('youtube.com')) return;
-    try {
-      await chrome.tabs.sendMessage(tab.id, { action: 'youtube' });
-    } catch {
-      console.log('Content script not ready, injecting...');
-      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
-      await chrome.tabs.sendMessage(tab.id, { action: 'youtube' });
-    }
-  } catch (err) {
-    console.error('Error handling YouTube tab activation:', err);
-  }
 });
 
 // detects page page load or url change within the same tab

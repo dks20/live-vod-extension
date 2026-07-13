@@ -8,7 +8,9 @@
  * - URL editing history
  */
 
-import { SOCIAL_PLATFORMS, DB_CONFIG } from '../config.js';
+import { DB_CONFIG } from '../config.js';
+import { SOCIAL_PLATFORMS } from '../platforms.js';
+import { dataURLToBlob } from './imageUtils.js';
 
 /**
  * Get cached login data and dropdown data from Chrome storage
@@ -60,82 +62,6 @@ export async function cacheLoginData(userId, dropdownData) {
   }
 }
 
-
-// /**
-//  * Save edited URLs for current tab
-//  */
-// export async function saveEditedUrlsForCurrentTab(sourceUrl, m3u8Url, language) {
-//   try {
-//     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-//     const tabId = tab.id;
-//     const currentUrl = tab.url;
-
-//     const editedUrlsData = {
-//       tabId: tabId,
-//       tabUrl: currentUrl,
-//       sourceUrl: sourceUrl,
-//       m3u8Url: m3u8Url,
-//       language: language,
-//       timestamp: Date.now()
-//     };
-
-//     await chrome.storage.local.set({ editedUrlsData: editedUrlsData });
-//     console.log(`💾 Saved edited URLs for tab ${tabId}`);
-//   } catch (error) {
-//     console.error("❌ Failed to save edited URLs:", error);
-//   }
-// }
-
-// /**
-//  * Load edited URLs for current tab
-//  */
-// export async function loadEditedUrlsForCurrentTab() {
-//   try {
-//     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-//     const tabId = tab.id;
-//     const currentUrl = tab.url;
-
-//     const result = await chrome.storage.local.get(['editedUrlsData']);
-//     let savedData = result.editedUrlsData;
-
-//     console.log(`🔄 Checking edited URLs for tab ${tabId}`);
-
-//     // Check if saved data matches current tab and URL
-//     if (savedData &&
-//       savedData.tabId === tabId &&
-//       savedData.tabUrl === currentUrl) {
-//       console.log(`✅ Restoring edited URLs for tab ${tabId}`);
-//       return {
-//         sourceUrl: savedData.sourceUrl,
-//         m3u8Url: savedData.m3u8Url,
-//         language: savedData.language
-//       };
-//     }
-
-//     // Clear old data if tab/URL doesn't match
-//     if (savedData && (savedData.tabId !== tabId || savedData.tabUrl !== currentUrl)) {
-//       await chrome.storage.local.remove("editedUrlsData");
-//       console.log(`🗑️ Cleared old data - tab/URL changed`);
-//     }
-
-//     return null; // No matching data
-//   } catch (error) {
-//     console.error("❌ Failed to load edited URLs:", error);
-//     return null;
-//   }
-// }
-
-// /**
-//  * Clear all edited URLs data
-//  */
-// export async function clearEditedUrlsData() {
-//   try {
-//     await chrome.storage.local.remove(["editedUrlsData"]);
-//     console.log("🗑️ Cleared edited URLs data");
-//   } catch (error) {
-//     console.error("❌ Failed to clear edited URLs data:", error);
-//   }
-// }
 
 /**
  * Save dropdown default selections
@@ -212,47 +138,26 @@ export async function deleteKeywordDefault() {
 }
 
 /**
- * Convert base64 string to Blob for file uploads
- */
-/**
- * Convert base64 string to a compressed JPEG Blob for uploads
+ * Convert a base64 / data-URL string to a compressed JPEG Blob for uploads.
+ * Uses dataURLToBlob (fetch-based, C++ speed) for the base64→Blob step,
+ * then OffscreenCanvas for JPEG recompression.
  */
 export async function convertBase64ToBlob(base64, mimeType = "image/jpeg", quality = 0.6) {
   try {
-    // 🧩 Step 1: Remove data URL prefix if present
-    const base64Data = base64.includes(',') ? base64.split(',')[1] : base64;
-    const byteCharacters = atob(base64Data);
-    const byteArrays = [];
+    // Ensure we have a full data URL so dataURLToBlob can fetch it.
+    // If raw base64 was passed (no comma), assume PNG and add the prefix.
+    const dataUrl = base64.includes(',') ? base64 : `data:image/png;base64,${base64}`;
+    const originalBlob = await dataURLToBlob(dataUrl);
 
-    // 🧱 Step 2: Convert base64 to binary data
-    for (let offset = 0; offset < byteCharacters.length; offset += 512) {
-      const slice = byteCharacters.slice(offset, offset + 512);
-      const byteNumbers = new Array(slice.length);
-      for (let i = 0; i < slice.length; i++) {
-        byteNumbers[i] = slice.charCodeAt(i);
-      }
-      byteArrays.push(new Uint8Array(byteNumbers));
-    }
-
-    // 🧱 Step 3: Create a temporary PNG Blob
-    const originalBlob = new Blob(byteArrays, { type: "image/png" });
-
-    // 🧩 Step 4: Compress using OffscreenCanvas (JPEG)
+    // Compress using OffscreenCanvas (JPEG recompression)
     const bitmap = await createImageBitmap(originalBlob);
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
     const ctx = canvas.getContext("2d");
     ctx.drawImage(bitmap, 0, 0);
 
-    // 🧩 Step 5: Export as compressed JPEG Blob
-    const compressedBlob = await canvas.convertToBlob({
-      type: mimeType,
-      quality, // 0.3–0.8 range recommended
-    });
+    const compressedBlob = await canvas.convertToBlob({ type: mimeType, quality });
 
-    console.log(
-      `🖼️ Compressed screenshot from ${(originalBlob.size / 1024).toFixed(1)}KB → ${(compressedBlob.size / 1024).toFixed(1)}KB`
-    );
-
+    console.log(`🖼️ Compressed screenshot from ${(originalBlob.size / 1024).toFixed(1)}KB → ${(compressedBlob.size / 1024).toFixed(1)}KB`);
     return compressedBlob;
   } catch (error) {
     console.error("❌ Failed to convert or compress base64:", error);
@@ -261,17 +166,27 @@ export async function convertBase64ToBlob(base64, mimeType = "image/jpeg", quali
 }
 
 //  Simple check function
-// Check if a client is a Nagra client
+// Check if a client is a Nagra client.
+// Guarded against missing dropdownData: on a fresh install (before login) the cached
+// dropdown data is empty, so we return false instead of throwing a TypeError.
 export async function checkIsNagraClient(clientId) {
-  // Fetch only dropdownData from local storage
-  const { dropdownData } = await chrome.storage.local.get("dropdownData");
+  try {
+    // Fetch only dropdownData from local storage
+    const { dropdownData } = await chrome.storage.local.get("dropdownData");
 
-  // Find the client by clientId
-  const client = dropdownData.clients.find(c => c.id === clientId);
-  console.log("🗂 Client:--------------------------", client);
+    if (!dropdownData || !Array.isArray(dropdownData.clients)) {
+      return false;
+    }
 
-  // Return the boolean or false if client not found
-  return client ? client.isNagraClient : false;
+    // Find the client by clientId
+    const client = dropdownData.clients.find(c => c && c.id === clientId);
+
+    // Return the boolean or false if client not found
+    return client ? !!client.isNagraClient : false;
+  } catch (error) {
+    console.error("❌ checkIsNagraClient failed:", error);
+    return false;
+  }
 }
 
 // ===================================IndexedDb Config================================
@@ -354,19 +269,6 @@ export async function addJob(url, platform = "youtube") {
   });
 }
 
-// ---------- CHECK IF JOB EXISTS ----------
-export async function jobExists(url, platform = "youtube") {
-  const db = await openDB();
-  const tx = db.transaction(getStoreName(platform), "readonly");
-  const store = tx.objectStore(getStoreName(platform));
-
-  return new Promise((resolve, reject) => {
-    const req = store.get(url);
-    req.onsuccess = () => resolve(!!req.result);
-    req.onerror = (e) => reject(e.target.error);
-  });
-}
-
 // ---------- GET ALL JOBS ----------
 export async function getAllJobs(platform) {
   const db = await openDB();
@@ -381,66 +283,37 @@ export async function getAllJobs(platform) {
 }
 
 // ---------- UPDATE JOB ----------
+// Returns a Promise that resolves only AFTER the IDB put has completed (true on
+// success, false if the job wasn't found). Previously this was async-but-fire-and-
+// forget: callers `await updateJob(...)` got undefined and couldn't detect a failed
+// put, leaving jobs stuck as "pending" so automation retried them forever.
 export async function updateJob(url, platform, updates) {
   const db = await openDB();
   const tx = db.transaction(getStoreName(platform), "readwrite");
   const store = tx.objectStore(getStoreName(platform));
 
-  const getReq = store.get(url);
-  getReq.onsuccess = () => {
-    const job = getReq.result;
-    if (!job) return;
-    Object.assign(job, updates, { lastUpdated: Date.now() });
-    store.put(job);
-    console.log("🔄 Updated job:", job);
-  };
-  getReq.onerror = (e) => console.error("❌ Update failed:", e.target.error);
+  return new Promise((resolve, reject) => {
+    const getReq = store.get(url);
+    getReq.onsuccess = () => {
+      const job = getReq.result;
+      if (!job) { resolve(false); return; }
+      Object.assign(job, updates, { lastUpdated: Date.now() });
+      const putReq = store.put(job);
+      putReq.onsuccess = () => {
+        console.log("🔄 Updated job:", job);
+        resolve(true);
+      };
+      putReq.onerror = (e) => {
+        console.error("❌ Update put failed:", e.target.error);
+        reject(e.target.error);
+      };
+    };
+    getReq.onerror = (e) => {
+      console.error("❌ Update get failed:", e.target.error);
+      reject(e.target.error);
+    };
+  });
 }
-
-// // ---------- STORE SCREENSHOT BLOB ----------
-// export async function storeScreenshotBlob(url, platform, blob) {
-//   const db = await openDB();
-//   const storeName = getStoreName(platform);
-//   const tx = db.transaction(storeName, "readwrite");
-//   const store = tx.objectStore(storeName);
-
-//   return new Promise((resolve, reject) => {
-//     const getReq = store.get(url);
-//     getReq.onsuccess = () => {
-//       const job = getReq.result;
-//       if (!job) return reject(`Job not found for ${url}`);
-//       job.screenshotBlob = blob;
-//       job.status = "captured";
-//       job.lastUpdated = Date.now();
-//       const putReq = store.put(job);
-//       putReq.onsuccess = () => {
-//         console.log(`🖼️ Screenshot stored for ${url}`);
-//         resolve(true);
-//       };
-//       putReq.onerror = (e) => reject(e.target.error);
-//     };
-//     getReq.onerror = (e) => reject(e.target.error);
-//   });
-// }
-
-// // ---------- GET SCREENSHOT BLOB ----------
-// export async function getScreenshotBlob(url, platform) {
-//   const db = await openDB();
-//   const storeName = getStoreName(platform);
-//   const tx = db.transaction(storeName, "readonly");
-//   const store = tx.objectStore(storeName);
-
-//   return new Promise((resolve, reject) => {
-//     const req = store.get(url);
-//     req.onsuccess = () => {
-//       const job = req.result;
-//       if (!job || !job.screenshotBlob) return resolve(null);
-//       resolve(job.screenshotBlob);
-//     };
-//     req.onerror = (e) => reject(e.target.error);
-//   });
-// }
-
 
 // ---------- DELETE JOB ----------
 export async function deleteJob(url, platform = "youtube") {
@@ -469,8 +342,31 @@ export async function deleteJob(url, platform = "youtube") {
   }
 }
 
+// ---------- CLEAR ALL JOBS ----------
+// Deletes every URL record for the given platform from IndexedDB.
+export async function clearAllJobs(platform) {
+  const db = await openDB();
+  const tx = db.transaction(getStoreName(platform), "readwrite");
+  const store = tx.objectStore(getStoreName(platform));
+
+  return new Promise((resolve, reject) => {
+    const request = store.clear();
+    request.onsuccess = () => {
+      console.log(`🗑️ Cleared all jobs for platform: ${platform}`);
+      resolve(true);
+    };
+    request.onerror = (event) => {
+      console.error("❌ Failed to clear jobs:", event.target.error);
+      reject(event.target.error);
+    };
+  });
+}
+
 
 // ---------- GET NEXT PENDING ----------
+// Resolves with the pending jobs, or REJECTS on IDB error. Previously there was no
+// onerror handler, so on a DB error the promise never settled and automation.js's
+// `await` hung forever.
 export async function getNextPendingJobs(platform, limit = 5) {
   const db = await openDB();
   const tx = db.transaction(getStoreName(platform), "readonly");
@@ -479,7 +375,7 @@ export async function getNextPendingJobs(platform, limit = 5) {
 
   const jobs = [];
   const request = index.openCursor(IDBKeyRange.only("pending"));
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     request.onsuccess = (event) => {
       const cursor = event.target.result;
       if (cursor && jobs.length < limit) {
@@ -489,5 +385,6 @@ export async function getNextPendingJobs(platform, limit = 5) {
         resolve(jobs);
       }
     };
+    request.onerror = (e) => reject(e.target.error);
   });
 }

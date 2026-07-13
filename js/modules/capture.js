@@ -1,138 +1,28 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // capture.js
 //
-// This file handles TWO things:
-//   1. SCREENSHOT  — taking, saving, clearing screenshots in the popup
-//   2. MULTI-STREAM RECORDING — adding streams, recording, stopping, uploading
+// Multi-stream recording sessions for the popup.
 //
 // HOW RECORDING WORKS (simple version):
 //   User adds a tab as a "stream" → background SW registers it → popup shows a row
 //   User clicks REC → background tells hook.js in that tab to start recording
-//   Every 1 second → popup asks background for duration/size and updates the row
+//   Every 2 seconds → popup asks background for duration/size and updates the row
 //   User clicks STOP → background extracts the recorded blob and gives us metadata
 //   User clicks "Send to Mediascan" → popup uploads each stream one by one to S3
+//
+// (Screenshot functions used to live here too — now in screenshots.js)
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { elements } from './dom.js';
 import {
-    displayLoadingErrorMessage as showErrorMessage,
-    displaySuccessMessage as showSuccess,
-    addTextOverlay
+    displayLoadingErrorMessage as showErrorMessage
 } from '../utils/ui.js';
+import { MAX_VIDEO_DURATION } from '../config.js';
 import {
     getCurrentPlatform,
-    isSportsPlatform,
-    isSocialPlatform,
-    isMarketplacePlatform,
-    getScreenshot,
-    setCapturedScreenshot,
-    MAX_VIDEO_DURATION,
     setCapturedVideo,
     getCapturedVideo,
-    getAllCapturedVideos,
-    clearAllCapturedVideos
-} from '../config.js';
-
-// ─────────────────────────────────────────────────────────────────────────────
-// SECTION 1: SCREENSHOT
-// ─────────────────────────────────────────────────────────────────────────────
-
-// Returns the current time in UTC as a readable string e.g. "Thu, 02 Apr 2026 11:30:00 GMT (UTC)"
-export function getSystemTimeUTC() {
-    return new Date().toUTCString() + " (UTC)";
-}
-
-// Takes a screenshot of the visible tab. Retries up to maxRetries times if it fails.
-// This handles cases where the tab is still loading or temporarily unavailable.
-export async function captureScreenshotWithRetry(maxRetries = 5, delayMs = 1000) {
-    for (let attempt = 1; attempt <= maxRetries; attempt++) {
-        try {
-            return await chrome.tabs.captureVisibleTab();
-        } catch (error) {
-            console.error(`Screenshot attempt ${attempt} failed:`, error);
-            if (attempt >= maxRetries) throw new Error("Failed to capture screenshot after multiple attempts");
-            // Wait before retrying
-            await new Promise(resolve => setTimeout(resolve, delayMs));
-        }
-    }
-}
-
-// Takes a screenshot and stamps it with a text overlay:
-//   - For SPORTS tabs: shows the current URL, IP address, source URL, M3U8 URL, timestamp
-//   - For SOCIAL tabs: shows the source URL and timestamp
-//   - For anything else: just the timestamp
-// The final image is saved in memory and shown in the popup preview area.
-export async function refreshScreenshot() {
-    try {
-        const screenshotData = await captureScreenshotWithRetry();
-        const timestamp = getSystemTimeUTC();
-        let overlayText = "";
-
-        if (!screenshotData) {
-            console.warn("⚠️ No screenshot data captured.");
-            showErrorMessage("Failed to capture screenshot");
-            return;
-        }
-
-        if (isSportsPlatform(getCurrentPlatform())) {
-            // Sports platform: include URL, IP, source URL, M3U8 stream URL
-            const sourceUrlValue = document.getElementById("currentSourceUrlInput")?.value || "";
-            const currentUrl = document.getElementById("currentInfringingUrlInput")?.value || "";
-            // Ask the background SW to resolve the IP address of the infringing URL
-            const ip = await new Promise(resolve =>
-                chrome.runtime.sendMessage({ type: "RESOLVE_IP", url: currentUrl }, r => resolve(r?.ip || "N/A"))
-            );
-            overlayText = [
-                `Current URL: ${currentUrl}`,
-                `IP Address: ${ip}`,
-                `Source URL: ${sourceUrlValue}`,
-                `M3U8 URL: ${document.getElementById("currentM3u8UrlInput")?.value || ""}`,
-                `Captured: ${timestamp}`
-            ].filter(Boolean).join("\n");
-        } else if (isSocialPlatform(getCurrentPlatform())) {
-            // Social platform: just the source URL and timestamp
-            overlayText = [
-                `Source Url: ${document.getElementById("currentInfringingUrlInput")?.value || ""}`,
-                `Captured: ${timestamp}`
-            ].filter(Boolean).join("\n");
-        } else if (isMarketplacePlatform(getCurrentPlatform())) {
-            // Marketplace platform: listing URL and timestamp
-            overlayText = [
-                `Listing Url: ${document.getElementById("currentInfringingUrlInput")?.value || ""}`,
-                `Captured: ${timestamp}`
-            ].filter(Boolean).join("\n");
-        } else {
-            // Fallback: timestamp only
-            overlayText = `Captured: ${timestamp}`;
-        }
-
-        // Burn the text into the screenshot image
-        const finalScreenshot = await addTextOverlay(screenshotData, overlayText);
-        setCapturedScreenshot(finalScreenshot);
-
-        // Update the <img> preview element in the popup
-        const img = document.getElementById("screenshotPreview");
-        if (img) { img.src = getScreenshot(); img.style.display = "block"; }
-
-        console.log("📸 Screenshot refreshed");
-        showSuccess("Screenshot refreshed successfully!");
-    } catch (error) {
-        console.error("⚠️ Screenshot failed:", error);
-        showErrorMessage("Failed to refresh screenshot");
-    }
-}
-
-// Clears the saved screenshot and hides the preview image in the popup.
-export const clearScreenshot = () => {
-    setCapturedScreenshot(null);
-    const img = document.getElementById("screenshotPreview");
-    if (img) { img.src = ""; img.style.display = "none"; }
-    console.log("🗑️ Screenshot cleared");
-};
-
-// ─────────────────────────────────────────────────────────────────────────────
-// SECTION 2: MULTI-STREAM RECORDING
-// ─────────────────────────────────────────────────────────────────────────────
+    getAllCapturedVideos
+} from '../state.js';
 
 // sessionStates holds the popup-side state for each recording session.
 // It's a Map where the key is tabId (number) and the value is an object:
@@ -498,7 +388,7 @@ export async function removeSession(tabId) {
 
 // ─── Private: Recording Lifecycle ─────────────────────────────────────────────
 
-// pollStats: Called every 1 second while a session is recording.
+// pollStats: Called every 2 seconds while a session is recording.
 // Asks the background for the current recording duration and size, then updates the row.
 async function pollStats(tabId) {
     try {
@@ -586,7 +476,7 @@ async function stopRecordingSession(tabId, auto = false) {
             // Get the tab info (for URL/title) so we can store it with the video
             const tab = await chrome.tabs.get(tabId).catch(() => null);
 
-            // Store the captured video metadata into the global Map (config.js)
+            // Store the captured video metadata into the global Map (state.js)
             // The actual blob stays in the tab's memory until upload time.
             setCapturedVideo(tabId, {
                 recordingMode: 'streamed',

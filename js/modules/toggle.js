@@ -18,12 +18,8 @@
  */
 
 // ---- Config / state helpers ----
-import {
-    ELEMENT_IDS,
-    getCurrentPlatform,
-    setCurrentPlatform,
-    setToggled
-} from '../config.js';
+import { ELEMENT_IDS } from '../config.js';
+import { getCurrentPlatform, setCurrentPlatform, setToggled } from '../state.js';
 
 // ---- DOM elements object ----
 import { elements } from './dom.js';
@@ -74,6 +70,12 @@ export function resetToggleToBatchMode(messages = {}) {
     // Hide the screenshot section — it's only shown in Single mode
     if (elements.screenshotSection) {
         elements.screenshotSection.style.display = 'none';
+    }
+
+    // Show the screenshot-mode toggle (per-URL / same-profile) in batch mode
+    const screenshotModeSection = document.getElementById('screenshotModeSection');
+    if (screenshotModeSection) {
+        screenshotModeSection.style.display = 'block';
     }
 
     // Keep the Validate & Save button visible in batch mode
@@ -149,6 +151,7 @@ export async function setupToggle(activeUrl, callbacks = {}, messages = {}) {
     } = messages;
 
     const { toggle, toggleLabel, socialUrlList, screenshotSection } = elements;
+    const screenshotModeSection = document.getElementById('screenshotModeSection');
     const validateAndSaveBtn = document.getElementById('validateAndSaveBtn');
 
     if (!toggle || !toggleLabel || !socialUrlList || !screenshotSection) {
@@ -190,6 +193,17 @@ export async function setupToggle(activeUrl, callbacks = {}, messages = {}) {
             .filter(job => !job.checked)  // Only send ones not yet verified
             .map(job => job.url);
 
+        // Guard: if every URL has already been checked, don't send an empty
+        // list to the server (it returns 400 "URL List is empty").
+        // This can happen when the user re-pastes URLs they already submitted
+        // in a previous session — the jobs exist but are all checked:true.
+        if (sourceUrls.length === 0) {
+            console.log('ℹ️ No unchecked URLs to submit — all jobs already checked.');
+            setButtonState?.(validateAndSaveBtn, { text: 'Done!', color: 'green', resetAfter: 2500 });
+            showErrorMessage?.('All URLs have already been checked. Clear the list and paste new URLs to validate.');
+            return;
+        }
+
         const payload = { ...formData, urls: sourceUrls };
         console.log('Payload to server:', payload);
 
@@ -228,6 +242,7 @@ export async function setupToggle(activeUrl, callbacks = {}, messages = {}) {
         // - Batch  mode: URL list for bulk submission
         socialUrlList.style.display = isSingle ? 'none' : 'block';
         screenshotSection.style.display = isSingle ? 'block' : 'none';
+        if (screenshotModeSection) screenshotModeSection.style.display = isSingle ? 'none' : 'block';
 
         // Hide the Validate & Save button in Single mode (not needed there)
         validateAndSaveBtn.style.visibility = isSingle ? 'hidden' : 'visible';
@@ -278,8 +293,10 @@ export async function setupToggle(activeUrl, callbacks = {}, messages = {}) {
  *
  * @param {Function} displayUi - The UI layout function from dom.js (passed in
  *                               to avoid a circular import between toggle.js and dom.js)
+ * @param {Function} [getCurrentUrl] - Returns the popup's current tab URL so the
+ *                                     toggle doesn't pass an empty string to displayUi.
  */
-export function setupLiveVodListener(displayUi) {
+export function setupLiveVodListener(displayUi, getCurrentUrl) {
     const { liveVodToggle, liveVodLabel } = elements;
 
     if (!liveVodToggle || !liveVodLabel) {
@@ -288,20 +305,23 @@ export function setupLiveVodListener(displayUi) {
     }
 
     liveVodToggle.addEventListener('change', () => {
+        // Read the current tab URL once — passed to displayUi so the Linking URL
+        // field stays populated instead of being overwritten with "Not Found".
+        const url = getCurrentUrl?.() || '';
         if (liveVodToggle.checked) {
             // ---- LIVE mode ----
             liveVodLabel.textContent = 'LIVE';
             liveVodLabel.style.color = '#ff0000'; // Red text to emphasise live state
 
             setCurrentPlatform('live');
-            displayUi?.('live', ''); // Redraws UI with LIVE-specific mandatory fields
+            displayUi?.('live', url); // Redraws UI with LIVE-specific mandatory fields
         } else {
             // ---- VOD mode ----
             liveVodLabel.textContent = 'VOD';
             liveVodLabel.style.color = '#ffffff';
 
             setCurrentPlatform('vod');
-            displayUi?.('vod', '');
+            displayUi?.('vod', url);
         }
 
         // Re-apply dropdown border colours (required=red, optional=blue)

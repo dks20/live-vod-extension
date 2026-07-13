@@ -1,52 +1,85 @@
 {
   "_readme": "This file defines DOM scraping rules for each marketplace platform.",
-  "_readme2": "To add a new marketplace, just add a new entry with its domain as the key.",
-  "_readme3": "When you move to a server later, just change CONFIG_SOURCE in domScraper.js — no other code changes needed.",
-
+  "_readme2": "To add a new marketplace, just add a new entry with its domain path as the key.",
+  "_readme3": "When you move to a server later, change CONFIG_SOURCE in domScraper.js — no other code changes needed.",
+  "_readme4": "Field types supported: selector, attribute, skip_values, contains_text, regex_match, extract_after, extract_regex, derived_from/derived_how",
   "facebook.com/marketplace": {
     "_name": "Facebook Marketplace",
-
     "title": {
-      "_comment": "The listing title is always in an <h1>. We skip the nav headings like 'Marketplace' and 'Notifications'.",
+      "_comment": "Listing title is always in the <h1>. Skip nav headings like 'Marketplace' / 'Notifications'.",
       "selector": "h1",
       "attribute": "innerText",
-      "skip_values": ["Marketplace", "Notifications", ""]
+      "skip_values": [
+        "Marketplace",
+        "Notifications",
+        ""
+      ]
     },
-
     "price": {
-      "_comment": "Price spans always start with a currency symbol. This regex matches ₹, $, €, £, ¥.",
+      "_comment": "Price spans always start with a currency symbol (₹ $ € £ ¥).",
       "selector": "span",
       "attribute": "innerText",
       "regex_match": "^[₹$€£¥]"
     },
-
-
     "sellerName": {
-      "_comment": "Seller name is the text inside a profile link — but NOT the generic 'Seller details' button text.",
+      "_comment": "Seller name is the visible text of the profile link. Skip the generic button label.",
       "selector": "a[href*='/marketplace/profile/']",
       "attribute": "innerText",
-      "skip_values": ["Seller details", ""]
+      "skip_values": [
+        "Seller details",
+        ""
+      ]
     },
-
     "sellerUrl": {
-      "_comment": "Full seller profile URL. We use the same link as sellerName but grab the href instead.",
+      "_comment": "Seller profile URL — same element as sellerName but grab href instead.",
       "selector": "a[href*='/marketplace/profile/']",
       "attribute": "href",
-      "skip_values": [""]
+      "skip_values": [
+        ""
+      ]
     },
-
     "sellerRating": {
-      "_comment": "Rating is only in an aria-label like '3.9 out of 5 stars, from one review'. No visible text exists.",
+      "_comment": "Rating lives only in an aria-label like '3.9 out of 5 stars'. No visible text.",
       "selector": "[aria-label]",
       "attribute": "aria-label",
       "contains_text": "out of",
       "extract_regex": "([0-5](?:\\.\\d+)?)"
     },
-
     "currency": {
-      "_comment": "Currency symbol is always the first character of the price string.",
+      "_comment": "Currency symbol is the first character of the price string.",
       "derived_from": "price",
       "derived_how": "first_character"
+    }
+  },
+  "facebook.com/ads/library": {
+    "_name": "Meta Ads Library",
+    "sellerName": {
+      "_comment": "Advertiser name — the visible text of the first profile/page link in the ad card.",
+      "selector": "a[href*='facebook.com/']:not([href*='l.facebook.com/']):not([href*='/ads/'])",
+      "attribute": "innerText",
+      "skip_values": [
+        "",
+        "See ad details",
+        "Ad Library",
+        "Meta",
+        "Facebook"
+      ]
+    },
+    "sellerUrl": {
+      "_comment": "Advertiser profile URL — href of the same anchor used for sellerName.",
+      "selector": "a[href*='facebook.com/']:not([href*='l.facebook.com/']):not([href*='/ads/'])",
+      "attribute": "href",
+      "skip_values": [
+        "",
+        "https://www.facebook.com/ads/library"
+      ]
+    },
+    "libraryId": {
+      "_comment": "Meta Ad Library ID",
+      "selector": "span",
+      "attribute": "innerText",
+      "contains_text": "Library ID:",
+      "extract_after": "Library ID:"
     }
   }
 }

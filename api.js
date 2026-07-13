@@ -10,8 +10,10 @@
 
 import { convertBase64ToBlob } from './js/utils/storage.js';
 import { updateJob } from './js/utils/storage.js';
-import { isSocialPlatform, API_ENDPOINT, isMarketplacePlatform } from './js/config.js';
+import { API_ENDPOINT } from './js/config.js';
+import { isSocialPlatform, isMarketplacePlatform } from './js/platforms.js';
 import { generateFailedUrlsReport, createDownloadSummary } from './js/utils/csvExport.js';
+import { appendObjectToFormData } from './js/modules/form.js';
 
 /**
  * Check if user is logged in to the backend
@@ -163,23 +165,18 @@ export async function submitDiscoveryData(formData, screenshotBase64, currentPla
     submitData.append("screenshot", screenshotFile);
 
     // Add all form data
-    Object.entries(formData).forEach(([key, value]) => {
-      if (Array.isArray(value)) {
-        value.forEach(v => submitData.append(key, v));
-      } else {
-        if (value !== null && value !== undefined && value !== "") {
-          submitData.append(key, value);
-        }
-      }
-    });
+    appendObjectToFormData(submitData, formData);
 
     console.log("📤 Submitting discovery data...", submitData);
     var response = null;
 
     if (isSocialPlatform(currentPlatform) || isMarketplacePlatform(currentPlatform)) {
 
-      // For marketplace platforms, map the endpoint parameter to 'marketplace'
-      const endpointPlatform = isMarketplacePlatform(currentPlatform) ? 'marketplace' : currentPlatform;
+      // meta-ads uses its own endpoint; other marketplace platforms (facebook_marketplace, ebay, amazon)
+      // map to the shared 'marketplace' endpoint; all other platforms use their name directly.
+      const endpointPlatform = (currentPlatform === 'meta-ads') ?
+        'meta-ads' :
+        isMarketplacePlatform(currentPlatform) ? 'marketplace' : currentPlatform;
 
       response = await fetch(`https://${API_ENDPOINT}/api/saveURLs/${endpointPlatform}`, {
         method: 'POST',
@@ -223,12 +220,13 @@ export async function submitDiscoveryData(formData, screenshotBase64, currentPla
         };
         // When all urls failed 
       } else if (response.ok && result.numberOfURLsAdded === 0) {
-        // Handle URL submission errors
-        console.log(`No urls added because ${result.urLsNotInserted[0].reason}`)
-
+        // Handle URL submission errors.
+        // Guard urLsNotInserted[0]: the array could be empty/missing, so use optional
+        // chaining and fall back to a default reason instead of crashing.
+        const reason = (result.urLsNotInserted && result.urLsNotInserted[0]?.Reason) || 'Unknown reason';
         return {
           success: false,
-          error: `No urls added because ${result.urLsNotInserted[0].Reason}`,
+          error: `No urls added because ${reason}`,
         };
       } else if (response.ok && result.numberOfURLsAdded > 0 && result.urLsNotInserted && result.urLsNotInserted.length > 0) {
         // Partial success: some URLs added, some failed
@@ -291,18 +289,7 @@ export const validateURLs = async (formData, platform) => {
   // Build FormData for submission
   const submitData = new FormData();
 
-  Object.entries(formData).forEach(([key, value]) => {
-    if (Array.isArray(value)) {
-      value.forEach(v => submitData.append(key, v));
-
-    } else {
-      // ✅ Append normal fields (string, boolean, etc.)
-      // Skip null or undefined values (Omitting them)
-      if (value !== null && value !== undefined) {
-        submitData.append(key, value);
-      }
-    }
-  });
+  appendObjectToFormData(submitData, formData);
 
   // Debug: see what is being appended
   for (const [key, val] of submitData.entries()) {
@@ -329,47 +316,41 @@ export const validateURLs = async (formData, platform) => {
     const { failedURLs = [], successUrls = [] } = res.data;
 
     //🔹 Update successful URLs
-    for (const item of successUrls) {
+    // Promise.all: each URL's update is independent, so run them in parallel
+    // instead of one-by-one (was sequential `for...await`, slow on big batches).
+    await Promise.all(successUrls.map(async (item) => {
       // Dynamically check common URL keys returned by the backend
       let rawUrl = item.sourceURL || item.videoURL || item.videoUrl || item.url || item.tiktokUrl || item.source_url_link || "";
 
       const sourceURL = rawUrl;
-      console.log("sourceURL", sourceURL);
 
       if (!sourceURL) {
         console.warn("⚠️ Missing source URL in success item:", item);
-        continue;
+        return;
       }
 
       await updateJob(sourceURL, platform, {
         checked: true,
         error: null,
       });
-    }
+    }));
 
-    // 🔹 Update failed URLs
-    for (const item of failedURLs) {
+    // 🔹 Update failed URLs (also in parallel — independent of each other)
+    await Promise.all(failedURLs.map(async (item) => {
       const failedSourceUrl = item["Source URL"] || item.sourceURL || "";
-
-      // const sourceURL =
-      //   platform === "youtube"
-      //     ? (rawFailedUrl.endsWith("/") ? rawFailedUrl.slice(0, -1) : rawFailedUrl)
-      //     : rawFailedUrl;
-      console.log("failedSourceUrl", failedSourceUrl, platform);
       const reason = item.Reason || "Unknown error";
 
       if (!failedSourceUrl) {
         console.warn("⚠️ Missing Source URL in failed item:", item);
-        continue;
+        return;
       }
 
       await updateJob(failedSourceUrl, platform, {
         status: "failed",
         checked: true,
-        // urlId: item.id || null,
         error: reason,
       });
-    }
+    }));
     console.log("✅ All jobs updated successfully in IndexedDB");
 
     // ✅ Return clear structured result
@@ -388,37 +369,3 @@ export const validateURLs = async (formData, platform) => {
     };
   }
 }
-
-
-// export const saveURLsToServer = async (formData, platform) => {
-//   console.log("formData in api.js", formData, formData.urls);
-
-//   // ✅ Build a plain object where `urls` stays an array
-//   const submitData = {
-//     ...formData,
-//     urls: Array.isArray(formData.urls) ? formData.urls : [formData.urls],
-//   };
-
-//   console.log("Uploading file to server....................", submitData);
-
-//   try {
-//     const response = await fetch(`https://${API_ENDPOINT}/api/saveURLs/${platform}`, {
-//       method: "POST",
-//       headers: { "Content-Type": "application/json" },
-//       body: JSON.stringify(submitData), // ✅ this keeps urls as array
-//     });
-
-//     const res = await response.json().catch(() => ({}));
-//     console.log("Response from saveURLs API:", res);
-//     return res;
-//   } catch (error) {
-//     console.error("Error uploading file:", error);
-//     return { errorMessage: error };
-//   }
-// };
-
-
-// // Export API functions as ES6 module
-// export { checkLoginStatus, fetchDropdownData, fetchAssets, submitDiscoveryData };
-
-// console.log("✅ API module loaded - 4 API functions exported");

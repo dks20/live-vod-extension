@@ -8,7 +8,8 @@
  * - Client-specific validation rules
  */
 
-import { getPlatformConfig, isSocialPlatform, isMarketplacePlatform, REQUIRED_FORM_FIELDS_FOR_SPORTS, INVALID_SOURCE_URL_VALUES } from '../config.js';
+import { INVALID_SOURCE_URL_VALUES } from '../config.js';
+import { getPlatformConfig, isSocialPlatform, isMarketplacePlatform, REQUIRED_FORM_FIELDS_FOR_SPORTS } from '../platforms.js';
 import { checkIsNagraClient } from './storage.js';
 
 /**
@@ -131,8 +132,10 @@ export async function validateFormData(formData, platform = "vod") {
     }
     console.log("formData.client", formData.clientId);
     const isNagra = await checkIsNagraClient(formData.clientId);
+    // Guard ddlIndex1: if it's undefined, .toString() returns the string "undefined"
+    // (not empty), which would wrongly pass validation. Check existence first.
     const ddlIndex1 = formData.ddlIndex1;
-    if (isNagra && !formData.ddlIndex1.toString().trim()) {
+    if (isNagra && (!ddlIndex1 || !ddlIndex1.toString().trim())) {
       missingFields.push('ddlIndex1');
     }
     // Validate DDL Index 1 (only if not empty)

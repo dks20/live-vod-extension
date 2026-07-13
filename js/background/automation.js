@@ -1,32 +1,50 @@
-// js/background/automation.js
-// Core automation loop: fetch pending jobs → capture screenshots → upload.
+// Batch screenshot automation — fetches pending jobs, captures or reuses screenshots, uploads.
 
 import { captureMidFrameScreenshot, uploadBatch } from './screenshot.js';
 import { getNextPendingJobs, deleteJob, updateJob } from '../utils/storage.js';
 
-// ------------------------------------------------------------------
-// Runs batch automation until all pending jobs are processed or
-// `stopFn()` returns true (user intervention / tab close).
+// Runs the automation loop until all pending jobs are processed or the user interrupts.
 //
-// @param platform   'youtube' | 'facebook' | 'instagram'
-// @param isRunning  () => boolean  — reads shared automationRunning flag
-// @param setRunning (v: boolean) => void — mutates the flag
-// @param setTabId   (id: number|null) => void — updates currentAutomationTabId
-// ------------------------------------------------------------------
-export async function runBatchAutomation(platform = 'youtube', { isRunning, setRunning, setTabId, formData = {} } = {}) {
+// @param platform      'youtube' | 'facebook' | 'instagram' | etc.
+// @param isRunning     () => boolean       — reads the shared automation flag
+// @param setRunning    (v: boolean) => void — writes the flag
+// @param setTabId      (id: number) => void  — current automation tab ID
+// @param formData      {}                  — metadata (client, asset, audio language, etc.)
+// @param screenshotMode 'per-url' | 'one-for-all'
+// @param sharedScreenshot  dataURL | null  — pre-captured screenshot for one-for-all mode
+export async function runBatchAutomation(platform = 'youtube', { isRunning, setRunning, setTabId, formData = {}, screenshotMode = 'per-url', sharedScreenshot = null } = {}) {
     if (isRunning?.()) {
-        console.warn('⚠️ Automation already running');
+        console.warn('Automation already running');
         return;
     }
 
     setRunning?.(true);
-    console.log('🚀 Starting continuous batch automation for', platform);
+    console.log('Batch automation starting for', platform, screenshotMode === 'one-for-all' ? '(shared screenshot mode)' : '(per-URL mode)');
 
-    // Remember the original active tab so we can return to it after each batch
+    // Decode the shared screenshot once from base64 to Blob (fetch on data: URLs is blocked in MV3 service workers).
+    let sharedBlob = null;
+    if (screenshotMode === 'one-for-all' && sharedScreenshot) {
+        try {
+            const [meta, b64] = sharedScreenshot.split(',');
+            const mime = (meta.match(/data:(.*);base64/) || [])[1] || 'image/png';
+            const bin = atob(b64);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            sharedBlob = new Blob([bytes], { type: mime });
+            console.log('Shared screenshot decoded:', sharedBlob.size, 'bytes');
+        } catch (err) {
+            console.error('Failed to decode shared screenshot, falling back to per-URL:', err);
+            screenshotMode = 'per-url';
+        }
+    }
+
     let startingTab = await chrome.tabs.query({ active: true, currentWindow: true });
     startingTab = startingTab[0]?.id;
-    console.log('🚀 Starting tab:', startingTab);
+    console.log('Starting tab:', startingTab);
 
+
+    let totalSuccess = 0;
+    let totalFailure = 0;
 
     try {
         while (isRunning?.() ?? true) {
@@ -36,107 +54,119 @@ export async function runBatchAutomation(platform = 'youtube', { isRunning, setR
                 break;
             }
 
-            console.log(`📦 Processing new batch of ${jobs.length} jobs (pipeline preload)...`);
+            console.log(`Processing batch of ${jobs.length} jobs...`);
 
             const batchScreenshots = [];
             const screenshotSuccessUrls = [];
 
-            // ── FIX #11 (revised): Pipeline preload ──────────────────────────────────
-            // True parallelism (active:false) breaks YouTube because Chrome throttles
-            // background tabs and the player never initialises.
-            // Instead: pre-open the NEXT tab in background while capturing the current one.
-            // When we need it, switch it active → YouTube initialises → capture.
-            // Net saving: ~2-3s load time per job (page load overlaps with capture).
-            let preloadedTab = null;
-
-            for (let i = 0; i < jobs.length; i++) {
-                if (!isRunning?.()) break;
-                const job = jobs[i];
-
-                // Kick off pre-warming the NEXT job's tab immediately (don't await yet)
-                let nextTabPromise = null;
-                if (i + 1 < jobs.length) {
-                    nextTabPromise = chrome.tabs.create({ url: jobs[i + 1].url, active: false });
+            // Shared-screenshot mode: attach the same blob to every URL without navigating.
+            if (screenshotMode === 'one-for-all' && sharedBlob) {
+                for (const job of jobs) {
+                    if (!isRunning?.()) break;
+                    try {
+                        batchScreenshots.push({ url: job.url, blob: sharedBlob });
+                        screenshotSuccessUrls.push(job.url);
+                    } catch (err) {
+                        console.error('Attach failed for:', job.url, err);
+                        await updateJob(job.url, platform, { status: 'failed', error: 'Failed attaching shared screenshot' });
+                    }
                 }
+            } else {
+                // Per-URL mode: preload the next tab in background while capturing the current
+                // one. True parallelism (active:false) breaks YouTube because the player
+                // never initializes in a background tab. Preloading saves ~2-3s per job.
+                let preloadedTab = null;
 
-                try {
-                    const blob = await captureMidFrameScreenshot(job.url, platform, {
-                        setCurrentTabId: setTabId,
-                        preloadedTab,   // null on first iteration, pre-warmed on subsequent
-                    });
-                    if (!blob) throw new Error('Screenshot was null');
-                    console.log('✅ Capture succeeded for:', job.url);
-                    batchScreenshots.push({ url: job.url, blob });
-                    screenshotSuccessUrls.push(job.url);
-                } catch (err) {
-                    console.error('❌ Capture failed for:', job.url, err);
-                    await updateJob(job.url, platform, { status: 'failed', error: 'failed while capturing Screenshot' });
+                for (let i = 0; i < jobs.length; i++) {
+                    if (!isRunning?.()) break;
+                    const job = jobs[i];
+
+                    // Preload next tab in background while current one captures.
+                    let nextTabPromise = null;
+                    if (i + 1 < jobs.length) {
+                        nextTabPromise = chrome.tabs.create({ url: jobs[i + 1].url, active: false });
+                    }
+
+                    try {
+                        const blob = await captureMidFrameScreenshot(job.url, platform, {
+                            setCurrentTabId: setTabId,
+                            preloadedTab,
+                        });
+                        if (!blob) throw new Error('Screenshot was null');
+                        console.log('Capture succeeded:', job.url);
+                        batchScreenshots.push({ url: job.url, blob });
+                        screenshotSuccessUrls.push(job.url);
+                    } catch (err) {
+                        console.error('Capture failed:', job.url, err);
+                        await updateJob(job.url, platform, { status: 'failed', error: 'Capture failed' });
+                    }
+
+                    // The preloaded tab has been loading in background — resolve it now.
+                    preloadedTab = nextTabPromise ? await nextTabPromise : null;
                 }
-
-                // Await the pre-warmed tab — it has been loading during the capture above
-                preloadedTab = nextTabPromise ? await nextTabPromise : null;
             }
 
 
             console.log('Uploading batch of', batchScreenshots.length, 'screenshots...');
 
-            // ── Upload — returns { ok, successUrls, failureDetails } ─────────────────
             let result = await uploadBatch(batchScreenshots, platform, formData);
 
             if (!result.ok) {
-                // Network/server error — retry up to 3 times
-                console.warn('Batch upload failed (network/server error). Retrying...');
+                // Retry up to 3 times on network/server errors.
+                console.warn('Batch upload failed, retrying...');
                 for (let attempt = 1; attempt <= 3 && !result.ok; attempt++) {
-                    console.log(`Retry attempt ${attempt}/3`);
+                    console.log(`Retry ${attempt}/3`);
                     result = await uploadBatch(batchScreenshots, platform, formData);
                 }
             }
 
             if (!result.ok) {
-                // All retries exhausted — mark every captured URL as upload-failed
                 console.error("All retries failed. Marking jobs as failed.");
-                for (const url of screenshotSuccessUrls)
-                    await updateJob(url, platform, { status: 'failed', error: 'Upload failed after 3 retries' });
+                await Promise.all(screenshotSuccessUrls.map(url =>
+                    updateJob(url, platform, { status: 'failed', error: 'Upload failed after 3 retries' })
+                ));
+                totalFailure += screenshotSuccessUrls.length;
             } else {
-                // ── Per-URL cleanup based on server's response ────────────────────────
-
-                // 1. Delete jobs the server accepted successfully
-                for (const url of result.successUrls) {
+                // Delete jobs the server accepted, mark rejected ones as failed.
+                await Promise.all(result.successUrls.map(url => {
                     console.log(`Deleting accepted job: ${url}`);
-                    await deleteJob(url, platform);
-                }
-
-                // 2. Mark jobs the server explicitly rejected with the server's reason
-                for (const { url, reason } of result.failureDetails) {
+                    return deleteJob(url, platform);
+                }));
+                await Promise.all(result.failureDetails.map(({ url, reason }) => {
                     console.warn(`Server rejected: ${url} — ${reason}`);
-                    await updateJob(url, platform, { status: 'failed', error: reason });
-                }
-
-                // 3. Any URL the server didn't mention at all — mark as failed generically
+                    return updateJob(url, platform, { status: 'failed', error: reason });
+                }));
+                totalSuccess += result.successUrls.length;
+                totalFailure += result.failureDetails.length;
                 const mentionedUrls = new Set([
                     ...result.successUrls,
                     ...result.failureDetails.map(f => f.url)
                 ]);
-                for (const url of screenshotSuccessUrls) {
+                await Promise.all(screenshotSuccessUrls.map(url => {
                     if (!mentionedUrls.has(url)) {
                         console.warn(`URL not mentioned in server response: ${url}`);
-                        await updateJob(url, platform, { status: 'failed', error: 'No response from server for this URL' });
+                        return updateJob(url, platform, { status: 'failed', error: 'No response from server for this URL' });
                     }
-                }
-
+                    return Promise.resolve();
+                }));
                 console.log(`Batch done — ${result.successUrls.length} accepted, ${result.failureDetails.length} rejected by server.`);
             }
         }
     } catch (err) {
         console.error('Fatal error in automation:', err);
     } finally {
-        setRunning?.(false); // automationRunning = false FIRST
-        // NOW switch back to the starting tab — automationRunning is false at this point
-        // so onActivated will fire normally and trigger a single clean UI refresh
-        if (startingTab) {
-            try { await chrome.tabs.update(startingTab, { active: true }); }
-            catch (e) { console.warn('Could not return to starting tab:', e); }
-        }
+        setRunning?.(false); // free the automation lock first
+        try { await chrome.tabs.update(startingTab, { active: true }); }
+        catch (e) { console.warn('Could not return to starting tab:', e); }
+        // Tell the popup automation finished so it can show a status + refresh the URL list.
+        try {
+            await chrome.runtime.sendMessage({
+                type: 'AUTOMATION_COMPLETE',
+                platform,
+                successCount: totalSuccess,
+                failureCount: totalFailure,
+            });
+        } catch (_) { /* popup may be closed */ }
         console.log('Automation finished or stopped.');
     }
 }

@@ -1,4 +1,5 @@
 import { API_ENDPOINT } from '../config.js';
+import { dataURLToBlob } from '../utils/imageUtils.js';
 
 const DEFAULT_CHUNK_SIZE = 8 * 1024 * 1024; // 8 MB
 const DEFAULT_PARALLEL_UPLOADS = 3;
@@ -7,37 +8,6 @@ const DEFAULT_MIME = 'video/mp4';
 function stripStrongQuotes(value) {
   if (!value) return value;
   return value.replace(/^\"+|\"+$/g, '');
-}
-
-/**
- * Converts a data URL chunk into a Blob.
- */
-function dataUrlToBlob(dataUrl, fallbackMime = DEFAULT_MIME) {
-  if (!dataUrl || typeof dataUrl !== 'string') {
-    throw new Error('Invalid data URL chunk');
-  }
-
-  const marker = ';base64,';
-  const markerIndex = dataUrl.indexOf(marker);
-  const base64Payload = markerIndex >= 0
-    ? dataUrl.slice(markerIndex + marker.length)
-    : (dataUrl.includes(',') ? dataUrl.slice(dataUrl.lastIndexOf(',') + 1) : dataUrl);
-  const detectedMime = dataUrl.startsWith('data:')
-    ? (dataUrl.match(/^data:([^;]+)/) || [])[1]
-    : null;
-
-  const byteCharacters = atob(base64Payload);
-  const byteArrays = [];
-  for (let offset = 0; offset < byteCharacters.length; offset += 1024) {
-    const slice = byteCharacters.slice(offset, offset + 1024);
-    const byteNumbers = new Array(slice.length);
-    for (let i = 0; i < slice.length; i += 1) {
-      byteNumbers[i] = slice.charCodeAt(i);
-    }
-    byteArrays.push(new Uint8Array(byteNumbers));
-  }
-
-  return new Blob(byteArrays, { type: detectedMime || fallbackMime });
 }
 
 /**
@@ -141,6 +111,9 @@ export async function uploadRecordingMultipartFromProvider(options = {}) {
   const totalParts = Math.max(1, Math.ceil(fileSize / chunkSize));
 
   // Step 1: Initiate multipart upload and get all presigned URLs upfront
+  // Backend requires exactly "video/mp4" in the initiate request — do NOT replace
+  // this with the live recording mimeType. MediaRecorder usually outputs "video/webm",
+  // and the initiate endpoint rejects anything other than "video/mp4" with HTTP 400.
   const initResponse = await postJson(`/api/videos/${videoId}/multipart/initiate`, {
     // filename,
     fileSize,
@@ -176,8 +149,8 @@ export async function uploadRecordingMultipartFromProvider(options = {}) {
       throw new Error(`Failed to read recording slice for part ${partNumber}`);
     }
 
-    // Convert data URL to Blob
-    const partBlob = dataUrlToBlob(dataUrl, contentType);
+    // Convert data URL to Blob (uses fetch-based dataURLToBlob from imageUtils)
+    const partBlob = await dataURLToBlob(dataUrl);
 
     // Get presigned URL for this part (provided upfront by backend in initiate response)
     const presignedUrl = presignedParts[partNumber - 1]?.url;

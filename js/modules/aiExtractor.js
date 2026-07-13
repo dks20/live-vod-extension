@@ -1,178 +1,98 @@
 // ============================================================
-// aiExtractor.js — Hybrid Marketplace Data Extractor
+// aiExtractor.js — Generic Marketplace Auto-Fill (DOM-only)
 //
-// Strategy:
-//  1. DOM Scraping (via domScraper.js)
-//     — Runs first. Uses config-defined CSS selectors from
-//       scrapers/marketplace-selectors.json to extract data
-//       directly from the page DOM. Fast and 100% accurate.
+// How it works (for EVERY marketplace, including Meta Ads):
 //
-//  2. AI Extraction (via local AI API)
-//     — Runs second, for any fields the DOM scraper missed.
-//       Also handles unstructured text fields (like description).
+//  Reads CSS selectors from scrapers/marketplace-selectors.json
+//  and pulls field values directly from the page DOM.
+//  The results are then normalized and written into the extension popup form.
 //
-//  3. Merge + Populate
-//     — DOM values take priority. AI fills in the gaps.
-//     — Final merged result populates the extension form.
+// To add a new marketplace:
+//   1. Add a new entry in scrapers/marketplace-selectors.json
+//   2. Add the platform in js/platforms.js
+//   Nothing else needs to change in this file.
 // ============================================================
 
 import { scrapeMarketplacePage } from './domScraper.js';
 import { autoSelectDropdownByName } from './dropdowns.js';
 import { DROPDOWN_TYPES } from '../config.js';
 
-// ── Currency Symbol → ISO 4217 Code Map ───────────────────
-// Used to convert scraped symbols like ₹ / $ / € into proper ISO codes.
-// Add more here as you expand to other marketplaces.
+
+// ── Currency helpers ──────────────────────────────────────
+// Converts currency symbols (₹ $ € …) to ISO 4217 codes (INR USD EUR …).
+// Extend this map when you add marketplaces that use other currencies.
+
 const CURRENCY_SYMBOL_TO_ISO = {
-    '₹': 'INR',  // Indian Rupee
-    '$': 'USD',  // US Dollar
-    '€': 'EUR',  // Euro
-    '£': 'GBP',  // British Pound
-    '¥': 'JPY',  // Japanese Yen / Chinese Yuan
-    '₩': 'KRW',  // South Korean Won
-    '₺': 'TRY',  // Turkish Lira
-    '₽': 'RUB',  // Russian Ruble
-    'A$': 'AUD', // Australian Dollar
-    'C$': 'CAD', // Canadian Dollar
-    'S$': 'SGD', // Singapore Dollar
-    'د.إ': 'AED', // UAE Dirham
-    'R': 'ZAR',  // South African Rand
-    'R$': 'BRL', // Brazilian Real
+    '₹': 'INR', '$': 'USD', '€': 'EUR', '£': 'GBP',
+    '¥': 'JPY', '₩': 'KRW', '₺': 'TRY', '₽': 'RUB',
+    'A$': 'AUD', 'C$': 'CAD', 'S$': 'SGD', 'د.إ': 'AED',
+    'R': 'ZAR', 'R$': 'BRL'
 };
 
-// Converts a symbol like "₹" to ISO code "INR". Returns the symbol as-is if not found.
 function symbolToISO(symbol) {
     return CURRENCY_SYMBOL_TO_ISO[symbol] || symbol;
 }
 
-// Cleans profile URLs: makes relative URLs absolute and strips query params
-function cleanProfileUrl(url) {
-    if (!url) return '';
+
+// ── URL cleaner ───────────────────────────────────────────
+// Strips query strings and hashes from seller profile URLs.
+// Special case: profile.php URLs MUST keep the ?id= param (it IS the identity).
+
+function cleanProfileUrl(rawUrl) {
+    if (!rawUrl) return '';
     try {
-        // Facebook specific: if relative, make absolute
-        if (url.startsWith('/')) {
-            url = 'https://www.facebook.com' + url;
+        // Make relative URLs (like /some-page) absolute
+        if (rawUrl.startsWith('/')) rawUrl = 'https://www.facebook.com' + rawUrl;
+
+        const parsed = new URL(rawUrl);
+
+        // profile.php?id=123 — keep the id query param, drop everything else
+        if (parsed.pathname === '/profile.php') {
+            const id = parsed.searchParams.get('id');
+            return id ? `${parsed.origin}/profile.php?id=${id}` : rawUrl;
         }
-        const parsed = new URL(url);
-        // Strip query string params like ?product_id=
+
+        // All other URLs — keep only origin + pathname (no query/hash noise)
         return parsed.origin + parsed.pathname;
-    } catch (e) {
-        return url; // Return as-is if parsing fails
+    } catch {
+        return rawUrl; // Return as-is if URL parsing fails
     }
 }
 
-// ── AI Server Config ────────────────────────────────────────
-// Update these if the AI server address changes.
-const AI_API_URL = "http://172.168.3.242:5000/extract";
-const AI_API_KEY = "my-secret-key";
 
-
-// ============================================================
-// AI CALL
-// Sends page text to the local AI API and returns structured data.
-// Only called if the DOM scraper misses some fields.
-// ============================================================
-
-async function callAI(pageText) {
-    console.log('[AI] Sending page text to AI API...');
-
-    let response;
-    try {
-        response = await fetch(AI_API_URL, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'x-api-key': AI_API_KEY
-            },
-            body: JSON.stringify({ pageText })
-        });
-    } catch (networkErr) {
-        console.warn('[AI] Cannot reach AI server — skipping AI step.', networkErr.message);
-        return null; // Not a fatal error — DOM scraper may have enough data
-    }
-
-    if (!response.ok) {
-        const body = await response.text().catch(() => '');
-        console.warn(`[AI] Server returned error ${response.status}: ${body}`);
-        return null;
-    }
-
-    const result = await response.json();
-    console.log('[AI] AI response:', result);
-    return result;
-}
-
-
-// ============================================================
-// AI PAGE TEXT BUILDER
-// Extracts a readable chunk of text from the page to send to AI.
-// Runs inside the browser tab via executeScript (self-contained).
-// Only used as a fallback when DOM scraper misses critical fields.
-// ============================================================
-
-function _buildPageTextInTab() {
-    // Find the most relevant container: one that mentions seller info
-    // but is NOT the "Today's picks" / "Suggested picks" section.
-    const allDivs = [...document.querySelectorAll('div')].filter(d => {
-        const text = d.innerText || '';
-        return (
-            text.includes('Seller information') ||
-            text.includes('Seller details') ||
-            text.includes('Joined Facebook in')
-        ) && !text.includes("Today's picks") && !text.includes("Suggested picks");
-    });
-
-    // Pick the smallest div that still has meaningful content (most specific container)
-    allDivs.sort((a, b) => a.innerText.length - b.innerText.length);
-    const bestDiv = allDivs.find(d => d.innerText.trim().length > 100);
-
-    let pageText = bestDiv ? bestDiv.innerText.trim() : document.body.innerText.slice(0, 5000);
-
-    // Append aria-labels since rating/review info is hidden in them (not visible as text)
-    const container = bestDiv || document.body;
-    const ariaLabels = [...container.querySelectorAll('[aria-label]')]
-        .map(el => el.getAttribute('aria-label').trim())
-        .filter(label => label.length > 0 && !/profile picture|profile photo|send|message|share|save|more/i.test(label));
-
-    if (ariaLabels.length > 0) {
-        pageText += '\n\nAdditional Metadata:\n' + ariaLabels.join('\n');
-    }
-
-    return pageText;
-}
-
-
-// ============================================================
-// POPULATE — fills the extension popup form fields
-// Maps field names to HTML input element IDs.
-// ============================================================
+// ── Form filler ───────────────────────────────────────────
+// Writes scraped/merged data into the extension popup form inputs.
+// Only fills inputs that exist in the DOM (so it's safe for all platforms —
+// meta-ads only has shopUrl + sellerName, others have more fields).
 
 export async function populateMarketplaceFields(data) {
-    // Field name → HTML input element ID
+    // Map: data key → HTML input element id
     const fieldMap = {
-        listingTitle:    'listingTitleInput',
-        shopUrl:         'shopUrlInput',
-        sellerName:      'sellerNameInput',
-        listingPrice:    'listingPriceInput',
+        listingTitle: 'listingTitleInput',
+        shopUrl: 'shopUrlInput',
+        sellerName: 'sellerNameInput',
+        listingPrice: 'listingPriceInput',
         listingCurrency: 'listingCurrencyInput',
-        sellerRating:    'sellerRatingInput',
-        discount:        'discountInput'
+        sellerRating: 'sellerRatingInput',
+        discount: 'discountInput'
     };
 
     let filledCount = 0;
+
     for (const [key, inputId] of Object.entries(fieldMap)) {
         const input = document.getElementById(inputId);
         const value = data[key];
-        if (input && value !== undefined && value !== null && value !== '') {
-            input.value = value;
-            // Trigger input event so any listeners (validation, counters) react
-            input.dispatchEvent(new Event('input'));
-            filledCount++;
-            console.log(`[Fill] "${inputId}" = "${value}"`);
-        }
+
+        // Skip if the input doesn't exist (hidden for this platform) or value is empty
+        if (!input || value === undefined || value === null || value === '') continue;
+
+        input.value = value;
+        input.dispatchEvent(new Event('input')); // trigger validation / word counters
+        filledCount++;
+        console.log(`[Fill] "${inputId}" = "${value}"`);
     }
 
-    // Auto-select seller country in the dedicated Seller Country dropdown
+    // sellerCountry is a dropdown, not a plain text input — handle separately
     if (data.sellerCountry) {
         const matched = await autoSelectDropdownByName(DROPDOWN_TYPES.SELLER_COUNTRY, data.sellerCountry);
         if (matched) filledCount++;
@@ -183,19 +103,18 @@ export async function populateMarketplaceFields(data) {
 }
 
 
-// ============================================================
-// MAIN — single entry point called from popup.js
-//
-// Step 1: DOM scraper runs (fast, accurate, config-driven)
-// Step 2: If critical fields are still empty, call AI to fill gaps
-// Step 3: Merge results and populate the form
-// ============================================================
+// ── Main entry point ──────────────────────────────────────
+// Called by popup.js for EVERY marketplace platform (Facebook Marketplace,
+// eBay, Amazon, Meta Ads, and any future ones you add).
 
 export async function autoFillMarketplaceFromAI() {
     try {
-        console.log('[Scraper] Starting auto-fill...');
+        console.log('[Marketplace] Starting auto-fill...');
 
         // ── Step 1: DOM Scraper ──────────────────────────────
+        // Runs CSS selectors defined in marketplace-selectors.json against the live page.
+        // Returns an empty object if no config exists for this URL (graceful no-op).
+
         let domData = {};
         let matchedDomain = null;
 
@@ -203,83 +122,69 @@ export async function autoFillMarketplaceFromAI() {
             const domResult = await scrapeMarketplacePage();
             domData = domResult.scraped || {};
             matchedDomain = domResult.matchedDomain;
-            console.log('[Scraper] DOM scrape result:', domData);
-        } catch (domErr) {
-            console.warn('[Scraper] DOM scraper failed, falling back to AI only.', domErr.message);
+            console.log('[Marketplace] DOM scrape result:', domData);
+        } catch (err) {
+            console.warn('[Marketplace] DOM scraper failed.', err.message);
         }
 
-        // ── Step 2: AI Fallback (only if fields are missing) ──
-        // We call AI only when at least one key field is empty.
-        const keyFields = ['title', 'price', 'sellerName'];
-        const hasMissingKeyFields = keyFields.some(f => !domData[f]);
+        // ── Step 2: Merge & Normalize ────────────────────────
+        // Normalize price: strip symbol, remove thousand-separator commas
+        const rawPrice = domData.price || '';
+        const numericPrice = rawPrice
+            .replace(/^[₹$€£¥₩₺₽\s]+/, '') // strip leading currency symbol
+            .replace(/,/g, '')               // remove comma separators (e.g. "1,200" → "1200")
+            .trim();
 
-        let aiData = null;
-        if (hasMissingKeyFields) {
-            console.log('[Scraper] Some key fields missing from DOM — calling AI...');
+        // Normalize currency: extract symbol from price string → convert to ISO code
+        const rawSymbol = (rawPrice.match(/^([₹$€£¥₩₺₽]+)/) || [])[1]
+            || domData.currency
+            || '';
+        const isoCode = symbolToISO(rawSymbol);
 
-            // Get page text from the tab to send to AI
-            const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-            if (tab?.id) {
-                const injected = await chrome.scripting.executeScript({
-                    target: { tabId: tab.id },
-                    func: _buildPageTextInTab
-                });
-                const pageText = injected?.[0]?.result || '';
-                if (pageText) {
-                    aiData = await callAI(pageText);
-                }
-            }
-        } else {
-            console.log('[Scraper] All key fields found via DOM — skipping AI call.');
-        }
-
-        // ── Step 3: Merge — DOM values win, AI fills gaps ────
-        // Extract numeric rating (e.g. "3.9" from "3.9 out of 5 stars")
-        const rawRating = domData.sellerRating || aiData?.sellerRating || aiData?.rating || '';
+        // Normalize rating: extract the numeric part (e.g. "3.9 out of 5 stars" → "3.9")
+        const rawRating = domData.sellerRating || '';
         const ratingMatch = String(rawRating).match(/([0-5](?:\.\d+)?)/);
         const parsedRating = ratingMatch ? ratingMatch[1] : '';
 
-        // Normalize price:
-        //  - Strip currency symbol from the start (e.g. "₹5,65,000" → "5,65,000")
-        //  - Remove commas used as thousand separators (Indian: "5,65,000" → "565000", US: "1,200" → "1200")
-        //  - The input is type="number" so it ONLY accepts plain numeric strings — commas will silently fail
-        const rawPrice = domData.price || aiData?.price || '';
-        const numericPrice = rawPrice
-            .replace(/^[₹$€£¥₩₺₽\s]+/, '')   // strip leading currency symbol
-            .replace(/,/g, '')                  // remove thousand-separator commas
-            .trim();
-
-        // Normalize currency — extract symbol from raw price, then convert to ISO code
-        const rawCurrencySymbol = (rawPrice.match(/^([₹$€£¥₩₺₽]+)/) || [])[1]
-            || domData.currency
-            || aiData?.currency
-            || '';
-        const isoCode = symbolToISO(rawCurrencySymbol);
-
-        const rawShopUrl = domData.sellerUrl || aiData?.sellerUrl || '';
+        // Clean the seller profile URL
+        const rawShopUrl = domData.sellerUrl || '';
 
         const merged = {
-            title:           domData.title          || aiData?.title           || '',
-            listingTitle:    domData.title          || aiData?.title           || '',
-            shopUrl:         cleanProfileUrl(rawShopUrl),
-            sellerName:      domData.sellerName     || aiData?.sellerName      || '',
-            listingPrice:    numericPrice,
+            listingTitle: domData.title || '',
+            shopUrl: cleanProfileUrl(rawShopUrl),
+            sellerName: domData.sellerName || '',
+            listingPrice: numericPrice,
             listingCurrency: isoCode,
-            sellerRating:    parsedRating,
-            sellerCountry:   domData.location       || aiData?.location        || aiData?.sellerCountry || '',
-            discount:        domData.discount       || aiData?.discountPercentage || aiData?.discount || ''
+            sellerRating: parsedRating,
+            sellerCountry: domData.location || '',
+            discount: domData.discount || '',
+            libraryId: domData.libraryId || ''
         };
 
-        console.log('[Scraper] Final merged data:', merged);
+        console.log('[Marketplace] Final merged data:', merged);
 
-        // ── Step 4: Fill the form ─────────────────────────────
+        // If there's a library ID, construct the clean unique Ad Library URL and update the infringing URL field
+        if (merged.libraryId) {
+            const cleanUrl = `https://www.facebook.com/ads/library/?id=${merged.libraryId}`;
+            const infringingInput = document.getElementById('currentInfringingUrlInput');
+            if (infringingInput) {
+                infringingInput.value = cleanUrl;
+                infringingInput.dispatchEvent(new Event('input'));
+                console.log(`[Marketplace] Infringing/Linking URL updated with Library ID: ${cleanUrl}`);
+            }
+        }
+
+        // ── Step 3: Fill the form ────────────────────────────
+        // populateMarketplaceFields safely skips inputs that don't exist in the DOM,
+        // so this one call works for all marketplace platforms without any branching.
+
         const filledCount = await populateMarketplaceFields(merged);
-        console.log(`[Scraper] Auto-fill done — ${filledCount} field(s) filled. (Source: ${matchedDomain || 'AI only'})`);
+        console.log(`[Marketplace] Done — ${filledCount} field(s) filled. (Source: ${matchedDomain || 'DOM Scraper'})`);
 
         return { success: true, data: merged };
 
     } catch (err) {
-        console.error('[Scraper] Auto-fill failed:', err);
+        console.error('[Marketplace] Auto-fill failed:', err);
         return { success: false, error: err.message };
     }
 }

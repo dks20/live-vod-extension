@@ -1,15 +1,11 @@
 // js/background/messageHandlers.js
 // ─────────────────────────────────────────────────────────────────────────────
-// This file is the brain of the background service worker.
-// Every message that popup.js (or content.js) sends via chrome.runtime.sendMessage
-// lands here, gets routed to the right handler function, and gets a reply sent back.
+// Handler functions for the background service worker's message router.
 //
-// HOW THE PIECES FIT TOGETHER:
-//   popup.js  ──sendMessage──►  background.js  ──routes to──►  messageHandlers.js
-//                                                                      │
-//                                ┌─────────────────────────────────────┤
-//                                ▼                                     ▼
-//                        hook.js (in tab page)               s3Upload.js / dns.js
+// The router itself (setupMessageRouter) lives in messageRouter.js.
+// This file owns:
+//   - Each handle* function (one per message type)
+//   - Shared helpers (getSessions, saveSessions, executeInRecorderFrame)
 //
 // MULTI-STREAM RECORDING FLOW (end-to-end):
 //   1. popup clicks "+ Add Stream"    → SET_SESSION    → registers tab in storage
@@ -28,7 +24,6 @@
 // dns.js resolves IP addresses; storage.js opens IndexedDB; automation.js runs batch jobs;
 // s3Upload.js handles the multipart upload to S3.
 import { fastIPv4, recursiveIPv4 } from '../utils/dns.js';
-import { openDB } from '../utils/storage.js';
 import { runBatchAutomation } from './automation.js';
 import { uploadRecordingMultipartFromProvider } from '../utils/s3Upload.js';
 
@@ -183,15 +178,6 @@ export async function handleRemoveSession(message, _sender, sendResponse) {
 export async function handleListSessions(_message, _sender, sendResponse) {
     const sessions = await getSessions();
     sendResponse({ sessions });
-}
-
-// handleGetTargetTab
-// Legacy compatibility — older code paths that don't know about multi-stream
-// just ask "which tab should I talk to?" and we hand back the last registered one.
-export async function handleGetTargetTab(_message, _sender, sendResponse) {
-    const sessions = await getSessions();
-    const ids = Object.keys(sessions);
-    sendResponse({ tabId: ids.length > 0 ? Number(ids[ids.length - 1]) : null });
 }
 
 // ─── Stats ────────────────────────────────────────────────────────────────────
@@ -502,61 +488,6 @@ export async function handleUploadCapturedRecording(message, _sender, sendRespon
     }
 }
 
-// ─── Job saving (YouTube capture button) ─────────────────────────────────────
-
-// handleSaveJob (internal helper — not exported directly to the router)
-// Saves a URL into the platform's IndexedDB job store.
-// Called when the user clicks a "Capture" button injected by content.js on YouTube.
-// Returns { status: 'ok' | 'exists' | 'limit' | 'error' }.
-export async function handleSaveJob({ url, platform }) {
-    console.log(`⚙️ Handling save job for platform: ${platform}, url: ${url}`);
-    try {
-        const db        = await openDB();
-        const storeName = `${platform}_jobs`;
-        const tx        = db.transaction(storeName, 'readwrite');
-        const store     = tx.objectStore(storeName);
-
-        // Enforce a 100-URL cap per platform so storage doesn't grow unbounded.
-        const count = await new Promise((res, rej) => {
-            const req = store.count();
-            req.onsuccess = () => res(req.result);
-            req.onerror   = () => rej(req.error);
-        });
-        if (count >= 100) { tx.abort(); console.warn('⚠️ Job limit reached for', platform); return { status: 'limit' }; }
-
-        // Reject duplicates — same URL shouldn't be saved twice.
-        const existing = await new Promise((res, rej) => {
-            const req = store.get(url);
-            req.onsuccess = () => res(req.result);
-            req.onerror   = () => rej(req.error);
-        });
-        if (existing) { tx.abort(); console.log('Job already exists:', url); return { status: 'exists' }; }
-
-        // Save the job as 'pending' — automation.js will pick it up later.
-        await new Promise((res, rej) => {
-            const req = store.add({ url, platform, status: 'pending', created: Date.now() });
-            req.onsuccess = () => res();
-            req.onerror   = () => rej(req.error);
-        });
-
-        console.log('✅ Job saved successfully');
-        // Notify the popup so it can refresh the URL list immediately.
-        chrome.runtime.sendMessage({ type: 'JOB_SAVED', platform }).catch(() => { });
-        return { status: 'ok' };
-    } catch (err) {
-        console.error('💥 Error saving job:', err);
-        return { status: 'error', error: err.message };
-    }
-}
-
-// handleSaveJobMsg — thin wrapper that makes handleSaveJob work as a message handler.
-export async function handleSaveJobMsg(message, _sender, sendResponse) {
-    console.log('💾 Saving job in background:', message);
-    const reply = await handleSaveJob(message).catch(err => ({ status: 'error', error: err.message }));
-    console.log('Reply from handleSaveJob:', reply);
-    sendResponse(reply);
-}
-
 // ─── Automation ───────────────────────────────────────────────────────────────
 
 // handleOpenAndCapture
@@ -595,90 +526,14 @@ export async function handleOpenAndCapture(message, _sender, { isRunning, setRun
     }
 
     // All clear — hand off to automation.js.
-    await runBatchAutomation(message.platform, { isRunning, setRunning, setTabId, formData: message.formData });
-}
-
-
-// ─────────────────────────────────────────────────────────────────────────────
-// MESSAGE ROUTER
-// ─────────────────────────────────────────────────────────────────────────────
-// setupMessageRouter is called once from background.js on service-worker startup.
-// It registers a single chrome.runtime.onMessage listener that dispatches every
-// incoming message to the right handler above.
-//
-// THREE dispatch modes:
-//   FIRE_AND_FORGET — handler runs async, no reply expected (e.g. openAndCapture).
-//                     Must return false so Chrome doesn't keep the message port open.
-//   SYNC_HANDLERS   — handler is synchronous and calls sendResponse immediately.
-//                     Must return false for the same reason.
-//   async (default) — handler is async and will call sendResponse later.
-//                     Must return true to tell Chrome to keep the port open.
-export function setupMessageRouter({ tabIdToLatest, isRunning, setRunning, setTabId }) {
-
-    // openAndCapture starts automation — fire and forget, no reply needed.
-    const FIRE_AND_FORGET = new Set(['openAndCapture']);
-    // getCurrentStream reads from an in-memory Map — instant, no await needed.
-    const SYNC_HANDLERS   = new Set(['getCurrentStream']);
-
-    // One entry per message type/action. Order doesn't matter — it's a lookup table.
-    const MESSAGE_HANDLERS = {
-        // ── Media stream sniffing ───────────────────────────────────────────────
-        getCurrentStream:           (msg, sdr, sr) => handleGetCurrentStream(tabIdToLatest, msg, sdr, sr),
-        RESOLVE_IP:                 handleResolveIP,
-        // ── Session lifecycle (multi-stream panel) ──────────────────────────────
-        SET_SESSION:                handleSetSession,
-        REMOVE_SESSION:             handleRemoveSession,
-        LIST_SESSIONS:              handleListSessions,
-        GET_TARGET_TAB:             handleGetTargetTab,   // legacy compat
-        // ── Recording (all messages carry a tabId) ──────────────────────────────
-        GET_STATS:                  handleGetStats,
-        GET_ALL_STATS:              handleGetAllStats,
-        START_CAPTURE:              handleStartCapture,
-        STOP_CAPTURE:               handleStopCapture,
-        UPLOAD_CAPTURED_RECORDING:  handleUploadCapturedRecording,
-        // ── Automation & job saving ─────────────────────────────────────────────
-        openAndCapture:             (msg, sdr) => handleOpenAndCapture(msg, sdr, { isRunning, setRunning, setTabId }),
-        SAVE_JOB:                   handleSaveJobMsg,
-    };
-
-    chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-        // Accept both message.type (new convention) and message.action (legacy).
-        const key     = message.type || message.action;
-        const handler = MESSAGE_HANDLERS[key];
-
-        // Unknown message type — ignore it and don't keep the port open.
-        if (!handler) return false;
-
-        // Fire-and-forget: kick off async work but don't wait for a reply.
-        if (FIRE_AND_FORGET.has(key)) {
-            handler(message, sender).catch(err =>
-                console.error(`[onMessage] fire-and-forget '${key}' threw:`, err)
-            );
-            return false; // port can close immediately
-        }
-
-        // Synchronous handler: calls sendResponse inline, no async work.
-        if (SYNC_HANDLERS.has(key)) {
-            if (message.tabId) handler(message, sender, sendResponse);
-            return false; // port can close immediately
-        }
-
-        // Async handler: call it and keep the port open (return true) so
-        // sendResponse is still valid when the promise resolves.
-        handler(message, sender, sendResponse).catch(err => {
-            console.error(`[onMessage] handler '${key}' threw:`, err);
-            try { sendResponse({ error: err.message }); } catch (_) { }
-        });
-        return true; // keep message port open until sendResponse is called
-    });
-
-    // Handle auto-stop alarms for background recording sessions
-    chrome.alarms.onAlarm.addListener((alarm) => {
-        if (alarm.name.startsWith('auto-stop-')) {
-            const tabId = parseInt(alarm.name.split('-')[2]);
-            console.log(`[MSE][BG] Auto-stop alarm triggered for tabId=${tabId}`);
-            // Call handleStopCapture directly; no sendResponse needed since it's background-driven
-            handleStopCapture({ tabId }, {}, () => {});
-        }
+    await runBatchAutomation(message.platform, {
+        isRunning, setRunning, setTabId,
+        formData: message.formData,
+        screenshotMode: message.screenshotMode,
+        sharedScreenshot: message.sharedScreenshot,
     });
 }
+
+
+// The router (setupMessageRouter) and alarm listener now live in messageRouter.js.
+// This file only exports the individual handler functions.
