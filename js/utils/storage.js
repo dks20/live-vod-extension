@@ -42,7 +42,7 @@ export async function getCachedLoginData() {
       isCacheValid: isLoginValid && hasValidDropdowns
     };
   } catch (error) {
-    console.error("❌ Failed to get cached data:", error);
+    console.error("Failed to get cached data:", error);
     return { isCacheValid: false };
   }
 }
@@ -56,9 +56,9 @@ export async function cacheLoginData(userId, dropdownData) {
       loginInfo: { userId, timestamp: Date.now() },
       dropdownData
     });
-    console.log("✅ Login data cached successfully");
+    console.log("Login data cached successfully");
   } catch (error) {
-    console.error("❌ Failed to cache data:", error);
+    console.error("Failed to cache data:", error);
   }
 }
 
@@ -69,9 +69,9 @@ export async function cacheLoginData(userId, dropdownData) {
 export async function saveDropdownDefaults(defaultData) {
   try {
     await chrome.storage.local.set({ dropdownDefaults: defaultData });
-    console.log("✅ Defaults saved successfully");
+    console.log("Defaults saved successfully");
   } catch (error) {
-    console.error("❌ Failed to save defaults:", error);
+    console.error("Failed to save defaults:", error);
   }
 }
 
@@ -83,7 +83,7 @@ export async function loadDropdownDefaults() {
     const { dropdownDefaults: savedDefaults } = await chrome.storage.local.get(["dropdownDefaults"]);
     return savedDefaults || null;
   } catch (error) {
-    console.error("❌ Failed to load defaults:", error);
+    console.error("Failed to load defaults:", error);
     return null;
   }
 }
@@ -94,9 +94,9 @@ export async function loadDropdownDefaults() {
 export async function deleteDropdownDefaults() {
   try {
     await chrome.storage.local.remove(["dropdownDefaults"]);
-    console.log("🗑️ Defaults deleted");
+    console.log("Defaults deleted");
   } catch (error) {
-    console.error("❌ Failed to delete defaults:", error);
+    console.error("Failed to delete defaults:", error);
   }
 }
 
@@ -106,9 +106,9 @@ export async function deleteDropdownDefaults() {
 export async function saveKeywordDefault(keywordValue) {
   try {
     await chrome.storage.local.set({ keywordDefault: keywordValue });
-    console.log("✅ Keyword default saved");
+    console.log("Keyword default saved");
   } catch (error) {
-    console.error("❌ Failed to save keyword default:", error);
+    console.error("Failed to save keyword default:", error);
   }
 }
 
@@ -120,7 +120,7 @@ export async function loadKeywordDefault() {
     const { keywordDefault } = await chrome.storage.local.get(["keywordDefault"]);
     return keywordDefault || null;
   } catch (error) {
-    console.error("❌ Failed to load keyword default:", error);
+    console.error("Failed to load keyword default:", error);
     return null;
   }
 }
@@ -131,9 +131,9 @@ export async function loadKeywordDefault() {
 export async function deleteKeywordDefault() {
   try {
     await chrome.storage.local.remove(["keywordDefault"]);
-    console.log("🗑️ Keyword default deleted");
+    console.log("Keyword default deleted");
   } catch (error) {
-    console.error("❌ Failed to delete keyword default:", error);
+    console.error("Failed to delete keyword default:", error);
   }
 }
 
@@ -157,10 +157,10 @@ export async function convertBase64ToBlob(base64, mimeType = "image/jpeg", quali
 
     const compressedBlob = await canvas.convertToBlob({ type: mimeType, quality });
 
-    console.log(`🖼️ Compressed screenshot from ${(originalBlob.size / 1024).toFixed(1)}KB → ${(compressedBlob.size / 1024).toFixed(1)}KB`);
+    console.log(`Compressed screenshot from ${(originalBlob.size / 1024).toFixed(1)}KB → ${(compressedBlob.size / 1024).toFixed(1)}KB`);
     return compressedBlob;
   } catch (error) {
-    console.error("❌ Failed to convert or compress base64:", error);
+    console.error("Failed to convert or compress base64:", error);
     throw new Error("Invalid base64 string provided");
   }
 }
@@ -184,7 +184,7 @@ export async function checkIsNagraClient(clientId) {
     // Return the boolean or false if client not found
     return client ? !!client.isNagraClient : false;
   } catch (error) {
-    console.error("❌ checkIsNagraClient failed:", error);
+    console.error("checkIsNagraClient failed:", error);
     return false;
   }
 }
@@ -203,18 +203,18 @@ let dbPromise = null;
 export function openDB() {
   if (dbPromise) return dbPromise;
 
-  console.log("🟢 Opening IndexedDB...");
+  console.log("Opening IndexedDB...");
   dbPromise = new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_CONFIG.NAME, DB_CONFIG.VERSION);
 
     request.onupgradeneeded = (event) => {
       const db = event.target.result;
-      console.log("🆕 onupgradeneeded: creating stores...");
+      console.log("onupgradeneeded: creating stores...");
 
       for (const platform of SOCIAL_PLATFORMS) {
         const storeName = getStoreName(platform);
         if (!db.objectStoreNames.contains(storeName)) {
-          console.log("🧱 Creating store:", storeName);
+          console.log("Creating store:", storeName);
           const store = db.createObjectStore(storeName, { keyPath: "url" });
           store.createIndex("status", "status");
           store.createIndex("checked", "checked");
@@ -224,12 +224,12 @@ export function openDB() {
     };
 
     request.onsuccess = (event) => {
-      console.log("✅ IndexedDB opened successfully:", DB_CONFIG.NAME);
+      console.log("IndexedDB opened successfully:", DB_CONFIG.NAME);
       resolve(event.target.result);
     };
 
     request.onerror = (event) => {
-      console.error("❌ IndexedDB open failed:", event.target.error);
+      console.error("IndexedDB open failed:", event.target.error);
       reject(event.target.error);
     };
   });
@@ -259,11 +259,11 @@ export async function addJob(url, platform = "youtube") {
   return new Promise((resolve, reject) => {
     const request = store.add(job);
     request.onsuccess = () => {
-      console.log("✅ Added new job:", job);
+      console.log("Added new job:", job);
       resolve(job);
     };
     request.onerror = (event) => {
-      console.error("❌ Failed to add job:", event.target.error);
+      console.error("Failed to add job:", event.target.error);
       reject(event.target.error);
     };
   });
@@ -300,16 +300,16 @@ export async function updateJob(url, platform, updates) {
       Object.assign(job, updates, { lastUpdated: Date.now() });
       const putReq = store.put(job);
       putReq.onsuccess = () => {
-        console.log("🔄 Updated job:", job);
+        console.log("Updated job:", job);
         resolve(true);
       };
       putReq.onerror = (e) => {
-        console.error("❌ Update put failed:", e.target.error);
+        console.error("Update put failed:", e.target.error);
         reject(e.target.error);
       };
     };
     getReq.onerror = (e) => {
-      console.error("❌ Update get failed:", e.target.error);
+      console.error("Update get failed:", e.target.error);
       reject(e.target.error);
     };
   });
@@ -327,17 +327,17 @@ export async function deleteJob(url, platform = "youtube") {
       const request = store.delete(url);
 
       request.onsuccess = () => {
-        console.log(`🗑️ Deleted job (${platform}):`, url);
+        console.log(`Deleted job (${platform}):`, url);
         resolve(true);
       };
 
       request.onerror = (event) => {
-        console.error("❌ Failed to delete job:", event.target.error);
+        console.error("Failed to delete job:", event.target.error);
         reject(event.target.error);
       };
     });
   } catch (err) {
-    console.error("💥 Error in deleteJob:", err);
+    console.error("Error in deleteJob:", err);
     throw err;
   }
 }
@@ -352,11 +352,11 @@ export async function clearAllJobs(platform) {
   return new Promise((resolve, reject) => {
     const request = store.clear();
     request.onsuccess = () => {
-      console.log(`🗑️ Cleared all jobs for platform: ${platform}`);
+      console.log(`Cleared all jobs for platform: ${platform}`);
       resolve(true);
     };
     request.onerror = (event) => {
-      console.error("❌ Failed to clear jobs:", event.target.error);
+      console.error("Failed to clear jobs:", event.target.error);
       reject(event.target.error);
     };
   });

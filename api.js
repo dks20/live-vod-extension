@@ -1,371 +1,218 @@
-/**
- * API Calls - Sports Extension
- * 
- * Handles all communication with the backend server including:
- * - User authentication and login status
- * - Fetching dropdown data (clients, countries, languages, etc.)
- * - Fetching assets for selected clients
- * - Submitting discovery data with screenshots
- */
+// api.js — Backend communication: auth, dropdown data, asset fetch, discovery submit, URL validation.
 
-import { convertBase64ToBlob } from './js/utils/storage.js';
-import { updateJob } from './js/utils/storage.js';
+import { convertBase64ToBlob, updateJob } from './js/utils/storage.js';
 import { API_ENDPOINT } from './js/config.js';
 import { isSocialPlatform, isMarketplacePlatform } from './js/platforms.js';
 import { generateFailedUrlsReport, createDownloadSummary } from './js/utils/csvExport.js';
 import { appendObjectToFormData } from './js/modules/form.js';
 
-/**
- * Check if user is logged in to the backend
- * 
- * Makes a request to verify user authentication status
- * Uses credentials: "include" to send cookies for session validation
- * 
- * @returns {Object} - Login status result
- * @returns {boolean} returns.success - True if user is logged in
- * @returns {string} returns.userId - User ID if logged in
- * @returns {string} returns.message - Status message from server
- */
+// POST/GET helper: build the full URL and unwrap the JSON response.
+const url = (path) => `https://${API_ENDPOINT}${path}`;
+
+// Check if the user is logged in. Returns { success, userId?, message? }.
+// Relies on cookies sent via credentials:"include" for session validation.
 export async function checkLoginStatus() {
   try {
-    console.log("🔐 Checking login status...");
-
-    // Check authentication status with cookies
-    const response = await fetch(`https://${API_ENDPOINT}/api/checkLoggedIn/status`, {
-      method: "GET",
-      credentials: "include" // Include cookies for session validation
+    const response = await fetch(url('/api/checkLoggedIn/status'), {
+      method: 'GET',
+      credentials: 'include',
     });
-
     const result = await response.json();
-    console.log("🔐 Login result:", result);
 
-    // Check if login was successful
-    if (result.message === "User Logged In!") {
-      return {
-        success: true,
-        userId: result.data.userId,
-        message: result.message
-      };
-    } else {
-      return {
-        success: false,
-        message: "User not logged in"
-      };
+    if (result.message === 'User Logged In!') {
+      return { success: true, userId: result.data.userId, message: result.message };
     }
+    return { success: false, message: 'User not logged in' };
   } catch (error) {
-    console.error("❌ Login check failed:", error);
-    return {
-      success: false,
-      error: error.message
-    };
+    console.error('Login check failed:', error);
+    return { success: false, error: error.message };
   }
 }
 
-/**
- * Fetch all dropdown data (clients, channels, countries, etc.)
- */
+// Fetch all dropdown options (clients, channels, countries, search engines,
+// infringement types, languages). Backfills missing fields with empty arrays
+// so the UI doesn't crash on partial server responses.
 export async function fetchDropdownData() {
   try {
-    console.log("📡 Fetching dropdown data...");
-
-    const response = await fetch(`https://${API_ENDPOINT}/api/discovery/dropdowns`);
-
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-    }
+    const response = await fetch(url('/api/discovery/dropdowns'));
+    if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText}`);
 
     const data = await response.json();
-    console.log("📦 Dropdown data received:", data);
-
-    // Validate and ensure all required fields exist
     const requiredFields = ['clients', 'channels', 'countries', 'searchengines', 'infringementtypes', 'languages'];
-    for (const field of requiredFields) {
+    requiredFields.forEach(field => {
       if (!data[field] || !Array.isArray(data[field])) {
-        console.warn(`⚠️ Missing ${field} data`);
+        console.warn(`Missing ${field} data — backfilling with []`);
         data[field] = [];
       }
-    }
-
-    return {
-      success: true,
-      data: data
-    };
-  } catch (error) {
-    console.error("❌ Failed to fetch dropdown data:", error);
-
-    // Return empty structure on error
-    const emptyData = {
-      clients: [],
-      channels: [],
-      countries: [],
-      searchengines: [],
-      infringementtypes: [],
-      languages: []
-    };
-
-    return {
-      success: false,
-      data: emptyData,
-      error: error.message
-    };
-  }
-}
-
-/**
- * Fetch assets for a specific client
- */
-export async function fetchAssets(clientId) {
-  try {
-    console.log(`📡 Getting assets for client: ${clientId}`);
-
-    const formData = new FormData();
-    formData.append('client_id', clientId);
-
-    const response = await fetch(`https://${API_ENDPOINT}/api/discovery/assets`, {
-      method: 'POST',
-      body: formData
     });
 
+    return { success: true, data };
+  } catch (error) {
+    console.error('Failed to fetch dropdown data:', error);
+    return {
+      success: false,
+      error: error.message,
+      // Empty structure so downstream UI can boot even if the API is down.
+      data: { clients: [], channels: [], countries: [], searchengines: [], infringementtypes: [], languages: [] }
+    };
+  }
+}
+
+// Fetch assets (titles) for a specific client ID.
+export async function fetchAssets(clientId) {
+  try {
+    const form = new FormData();
+    form.append('client_id', clientId);
+
+    const response = await fetch(url('/api/discovery/assets'), { method: 'POST', body: form });
     const result = await response.json();
-    console.log("________________", result)
     const assets = result.assets || [];
 
-    console.log(`📦 Found ${assets.length} assets`);
-
-    return {
-      success: true,
-      data: assets
-    };
+    return { success: true, data: assets };
   } catch (error) {
-    console.error("❌ Failed to get assets:", error);
-    return {
-      success: false,
-      data: [],
-      error: error.message
-    };
+    console.error('Failed to fetch assets:', error);
+    return { success: false, data: [], error: error.message };
   }
 }
 
-/**
- * Submit discovery data with screenshot
- */
+// Submit discovery data with one screenshot. Behaviour depends on platform:
+//  - Social/Marketplace: POST /api/saveURLs/{platform}
+//      - Returns successUrls / failedURLs; partial success is a real outcome
+//      - If failedURLs > 2 we generate a CSV report and download it
+//      - Otherwise (<=2 failures) we show the errors inline
+//  - Sports: POST /api/discovery/save with full formData + screenshot
+//      - Otherwise (sports) we show a summary and download a CSV report
+//      - Or for ≤2 failures, show them in the popup directly
 export async function submitDiscoveryData(formData, screenshotBase64, currentPlatform) {
   try {
-    console.log("📤 Submitting discovery data...", formData, screenshotBase64);
+    // Convert the screenshot to a compressed JPEG blob before sending.
+    const blob = await convertBase64ToBlob(screenshotBase64, 'image/jpeg', 0.6);
+    const screenshotFile = new File([blob], 'screenshot.png', { type: 'image/png' });
 
-    console.log("Original screenshot size:", screenshotBase64.length / 1024, "KB");
-    // Convert base64 to blob and create file
-    const blob = await convertBase64ToBlob(screenshotBase64, "image/jpeg", 0.6);
-    console.log("Compressed blob size:", blob.size / 1024, "KB");
-
-    const screenshotFile = new File([blob], "screenshot.png", { type: "image/png" });
-
-    // Build FormData for submission
     const submitData = new FormData();
-    submitData.append("screenshot", screenshotFile);
-
-    // Add all form data
+    submitData.append('screenshot', screenshotFile);
     appendObjectToFormData(submitData, formData);
 
-    console.log("📤 Submitting discovery data...", submitData);
-    var response = null;
-
     if (isSocialPlatform(currentPlatform) || isMarketplacePlatform(currentPlatform)) {
+      // meta-ads uses its own endpoint; other marketplaces map to the shared
+      // 'marketplace' endpoint; non-marketplace social platforms use their own name.
+      const endpointPlatform = currentPlatform === 'meta-ads'
+        ? 'meta-ads'
+        : isMarketplacePlatform(currentPlatform) ? 'marketplace' : currentPlatform;
 
-      // meta-ads uses its own endpoint; other marketplace platforms (facebook_marketplace, ebay, amazon)
-      // map to the shared 'marketplace' endpoint; all other platforms use their name directly.
-      const endpointPlatform = (currentPlatform === 'meta-ads') ?
-        'meta-ads' :
-        isMarketplacePlatform(currentPlatform) ? 'marketplace' : currentPlatform;
-
-      response = await fetch(`https://${API_ENDPOINT}/api/saveURLs/${endpointPlatform}`, {
-        method: 'POST',
-        body: submitData
+      const response = await fetch(url(`/api/saveURLs/${endpointPlatform}`), {
+        method: 'POST', body: submitData,
       });
-
       const result = await response.json();
-      console.log("📩 Backend Response:", result);
-      if (response.ok) {
-        if (result.data.successUrls && result.data.successUrls.length > 0) {
-          return {
-            success: true,
-          };
-        } else if (result.data.failedURLs && result.data.failedURLs.length > 0) {
-          console.log("result.data.failedURLs", [...result.data.failedURLs, `added: ${result.data.successUrls.length} URLs`]);
-          return {
-            success: false,
-            error: "URL already exists",
-            errorMessages: "URL already exists"
-          };
-        }
-      } else if (!response.ok) {
-        return {
-          success: false,
-          error: "Failed to submit data"
-        };
+
+      if (response.ok && result.data.successUrls?.length > 0) {
+        return { success: true };
       }
-    } else {
-      response = await fetch(`https://${API_ENDPOINT}/api/discovery/save`, {
-        method: "POST",
-        body: submitData
-      });
-      console.log("📩 Raw Backend Response:", response);
-      const result = await response.json();
-      console.log("📩 Backend Response:", result);
-
-      if (!response.ok) {
-        return {
-          success: false,
-          error: result.error || "Failed to submit data"
-        };
-        // When all urls failed 
-      } else if (response.ok && result.numberOfURLsAdded === 0) {
-        // Handle URL submission errors.
-        // Guard urLsNotInserted[0]: the array could be empty/missing, so use optional
-        // chaining and fall back to a default reason instead of crashing.
-        const reason = (result.urLsNotInserted && result.urLsNotInserted[0]?.Reason) || 'Unknown reason';
-        return {
-          success: false,
-          error: `No urls added because ${reason}`,
-        };
-      } else if (response.ok && result.numberOfURLsAdded > 0 && result.urLsNotInserted && result.urLsNotInserted.length > 0) {
-        // Partial success: some URLs added, some failed
-        const failedCount = result.urLsNotInserted.length;
-
-        // If more than 2 failed URLs, download CSV
-        if (failedCount > 2) {
-          const metadata = {
-            assetName: result.assetName || 'unknown',
-            clientName: result.clientName || 'unknown'
-          };
-
-          generateFailedUrlsReport(result.urLsNotInserted, metadata);
-
-          return {
-            success: true,
-            partialSuccess: true,
-            message: createDownloadSummary(failedCount, result.numberOfURLsAdded)
-          };
-        } else {
-          // For 2 or fewer errors, show on screen
-          const formattedErrors = result.urLsNotInserted.map(item => {
-            const sourceUrl = item['Source URL'] || 'Unknown URL';
-            const reason = item.Reason || 'Unknown reason';
-            return `${sourceUrl} - ${reason}`;
-          });
-
-          formattedErrors.push(`✅ Successfully added: ${result.numberOfURLsAdded} URLs`);
-
-          return {
-            success: true,
-            partialSuccess: true,
-            errorMessages: formattedErrors
-          };
-        }
+      if (response.ok && result.data.failedURLs?.length > 0) {
+        return { success: false, error: 'URL already exists', errorMessages: 'URL already exists' };
       }
-
-      return {
-        success: true,
-      };
-
-      // return {
-      //   success: true,
-      //   data: result
-      // };
+      return { success: false, error: 'Failed to submit data' };
     }
 
+    // Sports path.
+    const response = await fetch(url('/api/discovery/save'), { method: 'POST', body: submitData });
+    const result = await response.json();
+
+    if (!response.ok) {
+      return { success: false, error: result.error || 'Failed to submit data' };
+    }
+
+    // All URLs rejected by the server.
+    if (result.numberOfURLsAdded === 0) {
+      const reason = (result.urLsNotInserted && result.urLsNotInserted[0]?.Reason) || 'Unknown reason';
+      return { success: false, error: `No urls added because ${reason}` };
+    }
+
+    // Partial success: some URLs added, some rejected.
+    if (result.urLsNotInserted?.length > 0) {
+      const failedCount = result.urLsNotInserted.length;
+
+      if (failedCount > 2) {
+        // Too many failures — generate a CSV report so the user can review them offline.
+        const metadata = {
+          assetName: result.assetName || 'unknown',
+          clientName: result.clientName || 'unknown',
+        };
+        generateFailedUrlsReport(result.urLsNotInserted, metadata);
+        return {
+          success: true,
+          partialSuccess: true,
+          message: createDownloadSummary(failedCount, result.numberOfURLsAdded),
+        };
+      }
+
+      // Small failure count — surface the errors in the popup directly.
+      const formattedErrors = result.urLsNotInserted.map(item => {
+        const sourceUrl = item['Source URL'] || 'Unknown URL';
+        const reason = item.Reason || 'Unknown reason';
+        return `${sourceUrl} - ${reason}`;
+      });
+      formattedErrors.push(`Successfully added: ${result.numberOfURLsAdded} URLs`);
+
+      return { success: true, partialSuccess: true, errorMessages: formattedErrors };
+    }
+
+    return { success: true };
   } catch (error) {
-    console.error("❌ Submission failed:", error);
-    return {
-      success: false,
-      error: error.message
-    };
+    console.error('Submission failed:', error);
+    return { success: false, error: error.message };
   }
 }
 
-export const validateURLs = async (formData, platform) => {
-  console.log("formData in validateURLs", formData, formData.urls);
-
-  // Build FormData for submission
+// Send unchecked URLs to the backend for Phase 1 validation. Updates each
+// accepted URL's IndexedDB job (checked=true) and each rejected one (status=failed)
+// in parallel — independent so Promise.all is safe.
+export async function validateURLs(formData, platform) {
   const submitData = new FormData();
-
   appendObjectToFormData(submitData, formData);
 
-  // Debug: see what is being appended
-  for (const [key, val] of submitData.entries()) {
-    console.log("FD:", key, val);
-  }
-
-  console.log("Uploading file to server....................", submitData.urls);
   try {
-    const response = await fetch(`https://${API_ENDPOINT}/api/saveURLs/${platform}`, {
-      // const response = await fetch("https://webhook.site/6094635d-6d29-4113-9629-36cdf9de5e5b", {
-      method: 'POST',
-      body: submitData
+    const response = await fetch(url(`/api/saveURLs/${platform}`), {
+      method: 'POST', body: submitData,
     });
 
     if (!response.ok) {
-      // Server returned a non-200 response
       const text = await response.text();
       throw new Error(`Server error: ${response.status} - ${text}`);
     }
 
     const res = await response.json();
-    console.log("Response from saveURLs API:", res);
-
     const { failedURLs = [], successUrls = [] } = res.data;
 
-    //🔹 Update successful URLs
-    // Promise.all: each URL's update is independent, so run them in parallel
-    // instead of one-by-one (was sequential `for...await`, slow on big batches).
+    // Mark accepted URLs as checked in IndexedDB.
     await Promise.all(successUrls.map(async (item) => {
-      // Dynamically check common URL keys returned by the backend
-      let rawUrl = item.sourceURL || item.videoURL || item.videoUrl || item.url || item.tiktokUrl || item.source_url_link || "";
-
-      const sourceURL = rawUrl;
-
-      if (!sourceURL) {
-        console.warn("⚠️ Missing source URL in success item:", item);
+      const rawUrl = item.sourceURL || item.videoURL || item.videoUrl || item.url || item.tiktokUrl || item.source_url_link || '';
+      if (!rawUrl) {
+        console.warn('Missing source URL in success item:', item);
         return;
       }
-
-      await updateJob(sourceURL, platform, {
-        checked: true,
-        error: null,
-      });
+      await updateJob(rawUrl, platform, { checked: true, error: null });
     }));
 
-    // 🔹 Update failed URLs (also in parallel — independent of each other)
+    // Mark rejected URLs as failed in IndexedDB with the server's reason.
     await Promise.all(failedURLs.map(async (item) => {
-      const failedSourceUrl = item["Source URL"] || item.sourceURL || "";
-      const reason = item.Reason || "Unknown error";
-
+      const failedSourceUrl = item['Source URL'] || item.sourceURL || '';
       if (!failedSourceUrl) {
-        console.warn("⚠️ Missing Source URL in failed item:", item);
+        console.warn('Missing Source URL in failed item:', item);
         return;
       }
-
       await updateJob(failedSourceUrl, platform, {
-        status: "failed",
-        checked: true,
-        error: reason,
+        status: 'failed', checked: true, error: item.Reason || 'Unknown error',
       });
     }));
-    console.log("✅ All jobs updated successfully in IndexedDB");
 
-    // ✅ Return clear structured result
     return {
       success: true,
-      message: "All URLs processed successfully",
+      message: 'All URLs processed successfully',
       data: { successUrls, failedURLs },
     };
   } catch (error) {
-    console.error('Error uploading file:', error);
-    // ❌ Return structured error for popup to handle
-    return {
-      success: false,
-      message: error.message || "Unexpected error",
-      error,
-    };
+    console.error('Error uploading URLs:', error);
+    return { success: false, message: error.message, error };
   }
 }

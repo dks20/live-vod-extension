@@ -57,7 +57,7 @@ function formatDuration(sec) {
 // ─── Session Row UI Builder ────────────────────────────────────────────────────
 
 // Creates and returns the full HTML row element for one stream session.
-// Each row shows: [#] [tab title & URL] [status badge] [REC/STOP button] [✕ remove]
+// Each row shows: [#] [tab title & URL] [status badge] [REC/STOP button] [ remove]
 // The row is injected into #sessionList in popup.html.
 function createSessionRow(tabId, tabTitle, tabUrl) {
     const row = document.createElement('div');
@@ -97,7 +97,7 @@ function createSessionRow(tabId, tabTitle, tabUrl) {
     urlEl.textContent = tabUrl;
     info.append(titleEl, urlEl);
 
-    // ── Status badge (IDLE / ● REC / ✅ done / ❌ error) ──
+    // ── Status badge (IDLE / ● REC /  done /  error) ──
     const status = document.createElement('span');
     status.id = `session-status-${tabId}`;
     status.style.cssText = `
@@ -147,12 +147,12 @@ function createSessionRow(tabId, tabTitle, tabUrl) {
         startRecordingSession(tabId, Number(durSelect.value));
     };
 
-    // ── Remove button (✕) ──
+    // ── Remove button () ──
     // Clicking this removes the session from the panel and tells the background to clean up
     const removeBtn = document.createElement('button');
     removeBtn.type = 'button';
     removeBtn.title = 'Remove stream';
-    removeBtn.textContent = '✕';
+    removeBtn.textContent = 'X';
     removeBtn.style.cssText = `
         border:none; background:rgba(172,0,17,0.7); color:#fff;
         width:20px; height:20px; border-radius:50%;
@@ -259,11 +259,11 @@ export function setSessionPreview(tabId, previewUrl) {
         }
     };
 
-    // Insert before the ✕ remove button (always the last child)
+    // Insert before the  remove button (always the last child)
     row.insertBefore(btn, row.lastElementChild);
 }
 
-// Updates the "📦 X streams ready to upload • Y MB total" info line below the session list.
+// Updates the " X streams ready to upload • Y MB total" info line below the session list.
 // Called whenever a recording finishes or an upload completes.
 function updateUploadQueueInfo() {
     const el = document.getElementById('uploadQueueInfo');
@@ -274,7 +274,7 @@ function updateUploadQueueInfo() {
         el.textContent = ''; // Nothing to show if no recordings are ready
     } else {
         const totalMB = all.reduce((s, v) => s + (v.size || 0), 0) / (1024 * 1024);
-        el.textContent = `📦 ${count} stream${count > 1 ? 's' : ''} ready to upload  •  ${totalMB.toFixed(1)} MB total`;
+        el.textContent = ` ${count} stream${count > 1 ? 's' : ''} ready to upload  •  ${totalMB.toFixed(1)} MB total`;
     }
 }
 
@@ -396,7 +396,7 @@ async function pollStats(tabId) {
         if (s?.recording) {
             if (s.buffering) {
                 // 'uploading' style is yellow/orange
-                setSessionStatus(tabId, `⚠️ Buffering ${formatDuration(s.duration)}  ${formatBytes(s.size)}`, 'uploading');
+                setSessionStatus(tabId, ` Buffering ${formatDuration(s.duration)}  ${formatBytes(s.size)}`, 'uploading');
             } else {
                 setSessionStatus(tabId, `● REC ${formatDuration(s.duration)}  ${formatBytes(s.size)}`, 'recording');
             }
@@ -420,7 +420,7 @@ async function startRecordingSession(tabId, durationSec = MAX_VIDEO_DURATION) {
         // even if the user closes the side panel.
         const start = await chrome.runtime.sendMessage({ type: 'START_CAPTURE', tabId, durationSec });
         if (start?.error) {
-            setSessionStatus(tabId, '❌ ' + start.error, 'error');
+            setSessionStatus(tabId, ' ' + start.error, 'error');
             setSessionRecBtn(tabId, 'idle');
             return;
         }
@@ -436,7 +436,7 @@ async function startRecordingSession(tabId, durationSec = MAX_VIDEO_DURATION) {
         setSessionRecBtn(tabId, 'recording');
         setSessionStatus(tabId, '● REC 0s  0 B', 'recording');
     } catch (e) {
-        setSessionStatus(tabId, '❌ ' + e.message, 'error');
+        setSessionStatus(tabId, ' ' + e.message, 'error');
         setSessionRecBtn(tabId, 'idle');
     }
 }
@@ -490,14 +490,14 @@ async function stopRecordingSession(tabId, auto = false) {
                 platform: 'live'
             });
 
-            // Show the ✅ done badge with final duration and size
-            setSessionStatus(tabId, `✅ ${formatDuration(reply.duration)}  ${formatBytes(reply.size)}`, 'done');
+            // Show the  done badge with final duration and size
+            setSessionStatus(tabId, ` ${formatDuration(reply.duration)}  ${formatBytes(reply.size)}`, 'done');
             updateUploadQueueInfo(); // Update the "X streams ready to upload" line
         } else {
-            setSessionStatus(tabId, '❌ ' + (reply?.error || 'Failed'), 'error');
+            setSessionStatus(tabId, ' ' + (reply?.error || 'Failed'), 'error');
         }
     } catch (e) {
-        setSessionStatus(tabId, '❌ ' + e.message, 'error');
+        setSessionStatus(tabId, ' ' + e.message, 'error');
     } finally {
         // Always clear the wait counter even if an error occurred
         clearInterval(waitInterval);
@@ -578,7 +578,7 @@ export async function checkAllSessionStates() {
                 setSessionRecBtn(tabId, 'recording');
 
                 if (s.buffering) {
-                    setSessionStatus(tabId, `⚠️ Buffering ${formatDuration(s.duration)}  ${formatBytes(s.size)}`, 'uploading');
+                    setSessionStatus(tabId, ` Buffering ${formatDuration(s.duration)}  ${formatBytes(s.size)}`, 'uploading');
                 } else {
                     setSessionStatus(tabId, `● REC ${formatDuration(s.duration)}  ${formatBytes(s.size)}`, 'recording');
                 }
@@ -602,7 +602,7 @@ export async function checkAllSessionStates() {
                 }
 
                 if (v) {
-                    setSessionStatus(tabId, `✅ ${formatDuration(v.duration)}  ${formatBytes(v.size)}`, 'done');
+                    setSessionStatus(tabId, ` ${formatDuration(v.duration)}  ${formatBytes(v.size)}`, 'done');
                 }
             }
 
@@ -627,7 +627,7 @@ export async function uploadCurrentSession(tabId) {
     if (!v) return null; // No recording for this tab
 
     const { filename, mimeType } = v;
-    setSessionStatus(tabId, '⬆ Uploading...', 'uploading');
+    setSessionStatus(tabId, ' Uploading...', 'uploading');
 
     try {
         const upResult = await chrome.runtime.sendMessage({
@@ -644,11 +644,11 @@ export async function uploadCurrentSession(tabId) {
             await removeSession(tabId);
             return upResult;
         } else {
-            setSessionStatus(tabId, '❌ Upload failed', 'error');
+            setSessionStatus(tabId, ' Upload failed', 'error');
             return null;
         }
     } catch (err) {
-        setSessionStatus(tabId, '❌ Error', 'error');
+        setSessionStatus(tabId, ' Error', 'error');
         return null;
     }
 }

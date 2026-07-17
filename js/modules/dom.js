@@ -104,7 +104,7 @@ export const toggleGroupDisplay = (selector, visible, required = null) => {
     const group = document.querySelector(selector);
     if (!group) return;
 
-    // The wrapper holds both the label and the input — hide/show the whole thing
+    // The wrapper holds both the label and the input — hide/show the whole thing.
     const wrapper = group.closest(".input-group");
     if (wrapper) wrapper.style.display = visible ? "block" : "none";
 
@@ -112,10 +112,6 @@ export const toggleGroupDisplay = (selector, visible, required = null) => {
     const asterisk = wrapper?.querySelector("label span"); // the red * in the label
 
     if (required !== null && input) {
-        if (selector.includes('tvChannel')) {
-            console.log(`📺 toggling TV Channels: required=${required}, visible=${visible}`);
-        }
-        // Mark the input required/optional and show/hide the red asterisk
         required ? input.setAttribute("required", "true") : input.removeAttribute("required");
         if (asterisk) asterisk.style.display = required ? "inline" : "none";
     }
@@ -130,30 +126,25 @@ export const toggleGroupDisplay = (selector, visible, required = null) => {
 // ============================================================
 
 export function displayUi(platform, currentUrl = "") {
-    console.log(`🎨 displayUi → platform: ${platform}`);
-
-    // Get the UI config for this platform (defined in platforms.js)
     const config = getPlatformConfig(platform);
     if (!config?.ui) {
-        console.error(`No UI config found for platform: ${platform}`);
+        console.error('No UI config found for platform:', platform);
         return;
     }
 
     const ui = config.ui;
 
-    _applyLayoutSections(ui);           // Step 1: show/hide main layout sections
-    _applyTextInputs(ui, platform);      // Step 2: show/hide sports and social text inputs
+    _applyLayoutSections(ui);              // Step 1: show/hide main layout sections
+    _applyTextInputs(ui, platform);        // Step 2: show/hide sports and social text inputs
     _applyMarketplaceFields(ui, platform); // Step 3: show/hide marketplace-specific fields
 
-    // Step 4: record button — only visible on LIVE sports
+    // Step 4: record button — only visible on LIVE sports.
     const recordBtn = document.getElementById("recordBtn");
     if (recordBtn) recordBtn.style.display = ui.showRecordBtn ? "flex" : "none";
 
-    _applyDropdowns(ui);                 // Step 5: configure each dropdown (visible + required)
-    _applyLabelsAndUrl(ui, currentUrl);  // Step 6: set labels, URL field, and submit button
-    reorderDropdowns();                  // Step 7: sort dropdowns so mandatory ones are on top
-
-    console.log(`✅ UI ready for: ${platform}`);
+    _applyDropdowns(ui);                   // Step 5: configure each dropdown (visible + required)
+    _applyLabelsAndUrl(ui, currentUrl);    // Step 6: set labels, URL field, and submit button
+    reorderDropdowns();                    // Step 7: sort dropdowns — mandatory on top
 }
 
 
@@ -233,24 +224,17 @@ function _applyMarketplaceFields(ui, platform) {
         allInputs.forEach(({ id, containerId, required }) => {
             const el = document.getElementById(id);
             const box = document.getElementById(containerId);
-            const hide = hiddenForPlatform.includes(
-                id.replace('Input', '')  // 'listingTitleInput' → 'listingTitle'
-                    .replace(/([A-Z])/g, s => s.toLowerCase()) // keep camelCase key matching
-            );
-
-            // resolve human-friendly key name the same way hiddenMarketplaceFields is stored
-            const key = id
-                .replace('Input', '')          // 'listingTitleInput' → 'listingTitle'
-                .replace(/Input$/, '');        // safety strip
-
+            // Match against the platform's hiddenMarketplaceFields list using the
+            // bare key name (e.g. 'listingTitle' for id 'listingTitleInput').
+            const key = id.replace('Input', '');
             const isHidden = hiddenForPlatform.includes(key);
 
             if (box) box.style.display = isHidden ? 'none' : 'block';
             if (el) {
                 if (isHidden) {
                     el.removeAttribute('required');
-                } else {
-                    required ? el.setAttribute('required', 'true') : el.removeAttribute('required');
+                } else if (required) {
+                    el.setAttribute('required', 'true');
                 }
             }
         });
@@ -316,7 +300,7 @@ export function reorderDropdowns() {
     const nonMandatorySection = document.getElementById('non-mandatory-section');
 
     if (!mainGrid || !nonMandatoryGrid || !nonMandatorySection) {
-        console.warn('⚠️ reorderDropdowns: grid containers not found in DOM');
+        console.warn('reorderDropdowns: grid containers not found in DOM');
         return;
     }
 
@@ -372,34 +356,30 @@ export function initializeDDLDomainExtraction() {
     const infringingUrlInput = document.getElementById("currentInfringingUrlInput");
 
     if (!ddlBtn || !ddlInput1 || !infringingUrlInput) {
-        console.warn("⚠️ DDL domain extraction elements not found");
+        console.warn('DDL domain extraction elements not found');
         return;
     }
 
-    console.log("🔧 Setting up DDL domain extraction...");
-
-    // Pull just the protocol + hostname from a URL (e.g. "https://example.com")
+    // Pull just the protocol + hostname from a URL (e.g. "https://example.com").
     function extractDomain(url) {
         try {
             const normalized = url.trim().startsWith('http') ? url.trim() : 'https://' + url.trim();
             const { protocol, hostname } = new URL(normalized);
-            const domain = `${protocol}//${hostname}`;
-            console.log(`🌐 Extracted domain: ${domain}`);
-            return domain;
+            return `${protocol}//${hostname}`;
         } catch {
-            console.error("❌ Could not parse URL:", url);
+            console.error('Could not parse URL:', url);
             return "";
         }
     }
 
-    // Show the button only when there is a usable URL in the input
+    // Show the button only when there is a usable URL in the input.
     function updateButtonVisibility() {
         const url = infringingUrlInput.value.trim();
         const invalid = ["", "Loading...", "Unable to fetch", "Error fetching URLs"];
         ddlBtn.style.display = invalid.includes(url) ? "none" : "inline-block";
     }
 
-    // On button click: extract the domain and put it into DDL Index 1
+    // On button click: extract the domain and put it into DDL Index 1.
     function fillDomainFromUrl() {
         const url = infringingUrlInput.value.trim();
         if (!url) { showError("No infringing URL to extract from"); return; }
@@ -407,7 +387,6 @@ export function initializeDDLDomainExtraction() {
         const domain = extractDomain(url);
         if (domain) {
             ddlInput1.value = domain;
-            console.log(`✅ Domain filled: ${domain}`);
             showSuccess("Domain extracted successfully!");
         } else {
             showError("Could not extract domain from the URL");
@@ -417,7 +396,7 @@ export function initializeDDLDomainExtraction() {
     ddlBtn.addEventListener("click", fillDomainFromUrl);
     infringingUrlInput.addEventListener("input", updateButtonVisibility);
 
-    // Also watch for programmatic value changes (e.g. auto-fill from tab URL)
+    // Also watch for programmatic value changes (e.g. auto-fill from tab URL).
     new MutationObserver(updateButtonVisibility).observe(infringingUrlInput, {
         attributes: true,
         attributeFilter: ['value']
@@ -449,31 +428,24 @@ export function syncDDLIndex1WithSourceUrls() {
 
     if (sourceOk && m3u8Ok) {
         ddlInput1.value = source;
-        console.log("[SYNC] DDL Index 1 ←", source);
     } else {
         ddlInput1.value = "";
-        console.log("[SYNC] DDL Index 1 cleared — needs both source and M3U8");
     }
 }
 
 
-/**
- * Clear all inputs, screenshots, and selections from the form.
- * Decoupled from capture and form modules via options callbacks.
- * @param {Object} options - Callbacks for modules with circular dependencies
- * @param {Function} [options.onSetupKeywordDefault] - Callback to restore keyword default
- */
+// Wipe all form inputs, screenshots, and dropdown selections.
+// `onSetupKeywordDefault` callback restores the saved keyword default after clearing.
 export function clearFormInputs(options = {}) {
     const { onSetupKeywordDefault } = options;
 
-    // Clear the screenshot preview and state
+    // Clear the screenshot preview and state.
     setCapturedScreenshot(null);
     const img = document.getElementById("screenshotPreview");
     if (img) {
         img.src = "";
         img.style.display = "none";
     }
-    console.log("🗑️ Screenshot cleared");
 
     if (elements.currentSourceUrlInput) elements.currentSourceUrlInput.value = '';
     if (elements.currentM3u8UrlInput) elements.currentM3u8UrlInput.value = '';

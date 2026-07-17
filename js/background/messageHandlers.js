@@ -13,7 +13,7 @@
 //   3. popup polls every 2s           → GET_STATS      → hook.js returns duration + bytes recorded so far
 //   4. popup clicks "STOP" / timer    → STOP_CAPTURE   → hook.js finalises the Blob, sends back metadata
 //   5. popup clicks "Send to Mediascan" → UPLOAD_CAPTURED_RECORDING → reads blob in 8 MB chunks and uploads to S3
-//   6. popup clicks "✕" on a session  → REMOVE_SESSION → cleans up storage slot
+//   6. popup clicks "" on a session  → REMOVE_SESSION → cleans up storage slot
 //
 // SESSION STATE:
 //   Stored in chrome.storage.session under the key "mseSessions".
@@ -122,10 +122,10 @@ export async function handleResolveIP(message, _sender, sendResponse) {
     const hostname = new URL(message.url).hostname;
     const fast = await fastIPv4(hostname);
     // Fast path succeeded — respond immediately.
-    if (fast) { console.log('⚡ FAST IPv4:', fast); sendResponse({ ip: fast, method: 'FAST' }); return; }
+    if (fast) { console.log('FAST IPv4:', fast); sendResponse({ ip: fast, method: 'FAST' }); return; }
     // Fast path failed — try the slower recursive lookup.
     const rec = await recursiveIPv4(hostname);
-    console.log('🔍 RECURSIVE IPv4:', rec);
+    console.log('RECURSIVE IPv4:', rec);
     sendResponse({ ip: rec, method: 'RECURSIVE' });
 }
 
@@ -162,7 +162,7 @@ export async function handleSetSession(message, _sender, sendResponse) {
 }
 
 // handleRemoveSession
-// Called when the user clicks ✕ on a session row, or after a successful upload.
+// Called when the user clicks  on a session row, or after a successful upload.
 // Just deletes the storage slot — the popup handles UI cleanup on its side.
 export async function handleRemoveSession(message, _sender, sendResponse) {
     const sessions = await getSessions();
@@ -498,7 +498,7 @@ export async function handleUploadCapturedRecording(message, _sender, sendRespon
 export async function handleOpenAndCapture(message, _sender, { isRunning, setRunning, setTabId }) {
     // Prevent double-trigger if user clicks the button twice.
     if (isRunning()) {
-        console.log('⚙️ Already running, ignoring duplicate trigger.');
+        console.log('Already running, ignoring duplicate trigger.');
         return;
     }
 

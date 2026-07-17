@@ -26,26 +26,24 @@ const makeOverlay = (sourceUrl) =>
 // Pure async function — errors propagate correctly to caller.
 export async function waitForTabLoad(tabId, platform) {
     const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-    console.log(`⏳ Waiting for tab ${tabId} to load...`);
+    console.log(`Waiting for tab ${tabId} to load...`);
 
-    // Fast path — tab may already be complete
+    // Fast path — tab may already be complete.
     try {
         const tab = await chrome.tabs.get(tabId);
         if (tab?.status === 'complete') {
-            console.log(`✅ Tab ${tabId} was already loaded.`);
             if (platform === 'youtube') await sleep(500);
             return;
         }
     } catch (err) {
-        console.warn('⚠️ Could not check tab status:', err);
+        console.warn('Could not check tab status:', err);
     }
 
-    // Wait for onUpdated event with a 10s safety timeout
+    // Wait for onUpdated event with a 10s safety timeout.
     await new Promise((resolve) => {
         const listener = (updatedTabId, info) => {
             if (updatedTabId === tabId && info.status === 'complete') {
                 chrome.tabs.onUpdated.removeListener(listener);
-                console.log(`✅ Tab ${tabId} finished loading.`);
                 resolve();
             }
         };
@@ -53,7 +51,7 @@ export async function waitForTabLoad(tabId, platform) {
 
         setTimeout(() => {
             chrome.tabs.onUpdated.removeListener(listener);
-            console.warn(`⚠️ Tab ${tabId} load TIMED OUT after 10s — proceeding anyway.`);
+            console.warn(`Tab ${tabId} load timed out after 10s — proceeding anyway.`);
             resolve(); // force-proceed; tab may still be usable
         }, 10000);
     });
@@ -84,7 +82,7 @@ export async function captureMidFrameScreenshot(sourceUrl, platform, { setCurren
         return captureSocial(tab, sourceUrl, setCurrentTabId, platform);
     }
 
-    console.warn('⚠️ Unknown platform:', platform);
+    console.warn('Unknown platform:', platform);
     setCurrentTabId?.(null);
     await chrome.tabs.remove(tabId);
     return null;
@@ -95,7 +93,7 @@ export async function captureMidFrameScreenshot(sourceUrl, platform, { setCurren
 // ─────────────────────────────────────────────────────────────────────────────
 
 async function captureYouTube(tab, sourceUrl, setCurrentTabId) {
-    console.log('🎬 Capturing mid-frame screenshot for YouTube video:', sourceUrl);
+    console.log('Capturing mid-frame screenshot for YouTube video:', sourceUrl);
     try {
         const frameResult = await chrome.scripting.executeScript({
             target: { tabId: tab.id },
@@ -223,7 +221,7 @@ async function captureYouTube(tab, sourceUrl, setCurrentTabId) {
                     return d[0] < 15 && d[1] < 15 && d[2] < 15;
                 });
                 if (isBlank) {
-                    console.warn('⚠️ Frame is blank — falling back to captureVisibleTab');
+                    console.warn('Frame is blank — falling back to captureVisibleTab');
                     return null;
                 }
 
@@ -250,10 +248,10 @@ async function captureYouTube(tab, sourceUrl, setCurrentTabId) {
         let overlayBlob;
 
         if (frameDataUrl) {
-            console.log('✅ Canvas frame extracted successfully, embedding overlay...');
+            console.log('Canvas frame extracted successfully, embedding overlay...');
             overlayBlob = await embedTextOnImage(frameDataUrl, makeOverlay(sourceUrl));
         } else {
-            console.warn('⚠️ Canvas fallback triggered — switching tab to active for captureVisibleTab()');
+            console.warn('Canvas fallback triggered — switching tab to active for captureVisibleTab()');
             await chrome.tabs.update(tab.id, { active: true });
             const fallback = await chrome.tabs.captureVisibleTab(null, { format: 'png', quality: 100 });
             overlayBlob = await embedTextOnImage(fallback, makeOverlay(sourceUrl));
@@ -262,7 +260,7 @@ async function captureYouTube(tab, sourceUrl, setCurrentTabId) {
         return overlayBlob;
 
     } catch (error) {
-        console.error('❌ Failed to capture mid-frame screenshot:', error);
+        console.error('Failed to capture mid-frame screenshot:', error);
         return null;
     } finally {
         setCurrentTabId?.(null);
@@ -275,7 +273,7 @@ async function captureYouTube(tab, sourceUrl, setCurrentTabId) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 async function captureDailymotion(tab, sourceUrl, setCurrentTabId) {
-    console.log(`🎬 [DM] Starting simple capture for:`, sourceUrl);
+    console.log(`[DM] Starting simple capture for:`, sourceUrl);
     try {
         const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
@@ -350,7 +348,7 @@ async function captureDailymotion(tab, sourceUrl, setCurrentTabId) {
         return overlayBlob;
 
     } catch (err) {
-        console.error('❌ Dailymotion simple capture failed:', err);
+        console.error('Dailymotion simple capture failed:', err);
         return null;
     } finally {
         setCurrentTabId?.(null);
@@ -363,7 +361,7 @@ async function captureDailymotion(tab, sourceUrl, setCurrentTabId) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 async function captureSocial(tab, sourceUrl, setCurrentTabId, platform) {
-    console.log(`🎬 Capturing mid-frame screenshot for ${platform} video:`, sourceUrl);
+    console.log(`Capturing mid-frame screenshot for ${platform} video:`, sourceUrl);
     try {
         await chrome.scripting.executeScript({
             target: { tabId: tab.id },
@@ -402,7 +400,7 @@ async function captureSocial(tab, sourceUrl, setCurrentTabId, platform) {
         return overlayBlob;
 
     } catch (err) {
-        console.error('❌ IG/FB mid-frame capture failed:', err);
+        console.error('IG/FB mid-frame capture failed:', err);
         return null;
     } finally {
         setCurrentTabId?.(null);
@@ -419,13 +417,9 @@ export async function uploadBatch(batchScreenshots, platform, formData = {}) {
 
     try {
         const form = new FormData();
-        console.log("formData", formData);
+                appendObjectToFormData(form, formData);
 
-        appendObjectToFormData(form, formData);
-
-        console.log("form", form);
-
-        form.append('platform', platform);
+                form.append('platform', platform);
 
         // ASP.NET Core model binder requires DOT notation for properties inside List<T>
         // Format: url_Screenshot[0].url and url_Screenshot[0].screenshot
@@ -436,8 +430,7 @@ export async function uploadBatch(batchScreenshots, platform, formData = {}) {
         });
 
         // ── DEBUG: Log full payload before sending ──
-        console.log(`🛰 Uploading batch of ${batchScreenshots.length} screenshots — PAYLOAD INSPECTION:`);
-        const payloadDebug = {};
+                const payloadDebug = {};
         for (const [key, value] of form.entries()) {
             if (value instanceof File) {
                 payloadDebug[key] = `File(name=${value.name}, size=${value.size}B, type=${value.type})`;
@@ -445,10 +438,8 @@ export async function uploadBatch(batchScreenshots, platform, formData = {}) {
                 payloadDebug[key] = value;
             }
         }
-        console.table(payloadDebug);
-        console.log('formData keys count:', [...form.keys()].length);
-        if ([...form.keys()].length === 0) {
-            console.error('❌ PAYLOAD IS EMPTY — formData object received:', formData);
+                        if ([...form.keys()].length === 0) {
+            console.error('PAYLOAD IS EMPTY — formData object received:', formData);
         }
 
         const res = await fetch(`https://${API_ENDPOINT}/api/SaveScreenshot/post-urls`, {
@@ -462,7 +453,7 @@ export async function uploadBatch(batchScreenshots, platform, formData = {}) {
         console.log('Batch upload response:', res.status, parsed ?? rawText);
 
         if (!res.ok) {
-            console.error(`❌ Batch upload failed — status ${res.status}:`, rawText);
+            console.error(`Batch upload failed — status ${res.status}:`, rawText);
             return { ok: false, successUrls: [], failureDetails: [] };
         }
 
@@ -473,14 +464,14 @@ export async function uploadBatch(batchScreenshots, platform, formData = {}) {
             reason: d.reason || 'Unknown reason'
         }));
 
-        console.log(`✅ Server accepted ${parsed?.successCount ?? 0} | ❌ Rejected ${parsed?.failureCount ?? 0}`);
+        console.log(`Server accepted ${parsed?.successCount ?? 0} | Rejected ${parsed?.failureCount ?? 0}`);
         if (failureDetails.length) {
-            console.warn('❌ Failed URLs from server     :', failureDetails);
+            console.warn('Failed URLs from server:', failureDetails);
         }
 
         return { ok: true, successUrls, failureDetails };
     } catch (err) {
-        console.error('❌ Batch upload threw:', err);
+        console.error('Batch upload threw:', err);
         return { ok: false, successUrls: [], failureDetails: [] };
     }
 }

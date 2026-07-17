@@ -73,10 +73,10 @@ export function generateFailedUrlsReport(failedUrls, metadata = {}) {
         const filename = `failed_urls_report${assetName}_${timestamp}.csv`;
 
         downloadCSV(csvContent, filename);
-        console.log(`✅ CSV report downloaded: ${filename}`);
+        console.log(` CSV report downloaded: ${filename}`);
         return true;
     } catch (error) {
-        console.error('❌ Failed to generate CSV report:', error);
+        console.error(' Failed to generate CSV report:', error);
         return false;
     }
 }
@@ -85,7 +85,7 @@ export function generateFailedUrlsReport(failedUrls, metadata = {}) {
  * Create a summary message for the download.
  */
 export function createDownloadSummary(failedCount, successCount) {
-    return `Report downloaded: ❌ ${failedCount} failed URL(s), ✅ ${successCount} successful URL(s)`;
+    return `Report downloaded:  ${failedCount} failed URL(s),  ${successCount} successful URL(s)`;
 }
 
 /**

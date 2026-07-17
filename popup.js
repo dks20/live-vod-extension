@@ -96,8 +96,9 @@ function getScreenshotMode() {
   return checked ? checked.value : 'per-url';
 }
 
-// Reset to per-URL default and clear the capture card. Called on tab switch,
-// Scan Page click, and after automation completes.
+// Reset the screenshot toggle back to its "Each URL" default and forget any
+// captured screenshot, preview, and profile URL. Called whenever the UI needs
+// to forget a previous "Same profile" capture (tab switch, Scan Page, Send).
 function resetScreenshotModeState() {
   const perUrlRadio = document.querySelector('input[name="ssMode"][value="per-url"]');
   if (perUrlRadio && !perUrlRadio.checked) {
@@ -112,6 +113,20 @@ function resetScreenshotModeState() {
   if (previewImg) { previewImg.src = ''; previewImg.style.display = 'none'; }
   const urlDisplay = document.getElementById('profileUrlDisplay');
   if (urlDisplay) urlDisplay.textContent = '—';
+}
+
+// Wipe everything back to the neutral "Scan Page" state. Single owner of UI
+// reset — called whenever the active tab changes (TAB_CHANGED from background)
+// and whenever the user clicks Scan Page. Each call site triggers cleanup in
+// one place instead of three, so adding a new UI element only needs an update
+// here, not at every call site.
+function resetPopupForNewTab() {
+  clearFormInputs({ onSetupKeywordDefault: setupKeywordDefault });
+  resetScreenshotModeState();
+  showScanScreen();
+  if (elements.currentInfringingUrlInput) {
+    elements.currentInfringingUrlInput.value = 'Loading...';
+  }
 }
 
 // ============================================================
@@ -191,15 +206,11 @@ let currentTabId = null;
 
 async function performScan() {
   if (!currentUrl || !currentTabId) return;
-  console.log(`[SCAN] Performing page analysis for: ${currentUrl}`);
+  console.log('Performing page scan for:', currentUrl);
 
   try {
-    // Clear old inputs and screenshots from previous scans first
-    clearFormInputs({ onSetupKeywordDefault: setupKeywordDefault });
-
-    // Reset the screenshot mode toggle so a one-for-all capture from the
-    // previous page doesn't carry over (it would be from the wrong profile).
-    resetScreenshotModeState();
+    // Clear form + screenshot state + show Scan Page card, all in one shot.
+    resetPopupForNewTab();
 
     // Restore audio language default (if set). clearFormInputs wipes it,
     // so we put it back before drawing the UI for the new platform.
@@ -255,34 +266,29 @@ async function performScan() {
 }
 
 
+// Handle a tab change broadcast from the background. Wipes the popup back to
+// the neutral "Scan Page" state so the user can re-scan the new tab. Bails out
+// early if the user is not logged in (no point refreshing for an unauth'd user).
 async function handleTabContextChange(tabId, url) {
-  console.log(`Tab changed → ${tabId}: ${url}`);
+  console.log(`Tab changed -> ${tabId}: ${url}`);
 
   try {
-    // If auth cache is gone, there is no safe state to refresh against.
+    // Without a valid auth cache the dropdown data is gone — skip the reset.
     const cached = await getCachedLoginData();
-    if (!cached.isCacheValid) { console.log('Cache invalid, skipping tab change'); return; }
+    if (!cached.isCacheValid) { return; }
 
     const userId = getUserId();
-    if (!userId) { console.log('No user, skipping tab change'); return; }
+    if (!userId) { return; }
 
     currentUrl = url;
     currentTabId = tabId;
 
-    // Clear old form values so they don't leak into the next page/scan
-    clearFormInputs({ onSetupKeywordDefault: setupKeywordDefault });
+    // One-call reset: clear form, hide capture card, reset screenshot toggle,
+    // show Scan Page card.
+    resetPopupForNewTab();
 
-    // Reset the screenshot mode toggle so stale one-for-all state from the
-    // previous page (captured screenshot, profile URL) doesn't carry over.
-    resetScreenshotModeState();
-
-    // Reset to Scan Screen — hides form, sections, and sports-only toggle
-    showScanScreen();
-    if (elements.currentInfringingUrlInput) {
-      elements.currentInfringingUrlInput.value = 'Loading...';
-    }
-
-    // updates the status of any video/stream recording sessions on active tabs from storage.
+    // Check video/stream recording sessions on other tabs so the streams panel
+    // at the top reflects the current browser state.
     await checkAllSessionStates();
     // shows or hides the active streams panel block at the top based on active recordings.
     updateSessionPanelVisibility();
@@ -315,6 +321,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'AUTOMATION_COMPLETE') {
+    // Background finished sending URLs to backend. Show a result toast, refresh
+    // the URL list so accepted URLs disappear, and reset the screenshot toggle
+    // so the next batch starts clean on "Each URL".
     const ok = message.successCount || 0;
     const fail = message.failureCount || 0;
     const btn = document.getElementById('sendToMediaScan');
@@ -328,9 +337,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       showError(`All ${fail} URL${fail === 1 ? '' : 's'} failed.`);
       if (btn) setButtonState(btn, { text: "Failed", color: "red", resetAfter: 2500 });
     }
-
-    // Refresh the URL list, then reset the screenshot mode toggle so the next
-    // batch starts clean on "Each URL" with no leftover capture state.
     (async () => {
       const platform = message.platform || getCurrentPlatform();
       if (isSocialPlatform(platform)) {
@@ -341,11 +347,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     })();
     sendResponse({ received: true });
   }
-
-  return true; // keeps the message channel open for async responses
 });
-
-console.log('Tab change listener registered');
 
 // Shows a video preview in the popup (used when tabId is not available)
 function showVideoPreview(previewUrl) {
@@ -373,67 +375,61 @@ function showVideoPreview(previewUrl) {
 // If not, fetches fresh credentials from the server.
 // ============================================================
 
+// Apply post-login state to the popup. Called from both the cache-hit path
+// and the fresh-fetch path in checkLogin so the two stay in sync.
+// Sets the user ID, current URL/tab, initializes dropdowns, wires listeners,
+// loads dropdown data, shows the Scan Page screen, and refreshes the streams panel.
+async function applyLoginState(userId, activeUrl, activeTabId, dropdownData) {
+  setUserId(userId, 'checkLogin');
+  currentUrl = activeUrl;
+  currentTabId = activeTabId;
+
+  initializeAllDropdowns();
+  setupEventListeners();
+  loadDropdownData(dropdownData);
+
+  showScanScreen();
+
+  await checkAllSessionStates();
+  updateSessionPanelVisibility();
+}
+
 async function checkLogin() {
-  console.log("[AUTH] Checking login...");
+  console.log('Checking login...');
 
   const cached = await getCachedLoginData();
   const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const activeUrl = activeTab?.url || '';
 
   if (cached.isCacheValid) {
-    console.log("[OK] Using cached login data");
-    setUserId(cached.loginInfo.userId, 'checkLogin:cached');
-
-    currentUrl = activeUrl;
-    currentTabId = activeTab?.id || null;
-
-    initializeAllDropdowns();
-    setupEventListeners();
-    loadDropdownData(cached.dropdownData);
-
-    // Initial state: Scan Screen (hide VOD toggle until platform is known)
-    showScanScreen();
-
-    await checkAllSessionStates(); // updates recording sessions on active tabs
-    updateSessionPanelVisibility(); // shows/hides the streams panel
+    console.log('Using cached login data');
+    await applyLoginState(cached.loginInfo.userId, activeUrl, activeTab?.id || null, cached.dropdownData);
     return;
   }
 
-  // No valid cache — fetch from server
+  // No valid cache — fetch from server.
   showSuccess(UI_MESSAGES.CHECKING_LOGIN, 0);
 
   try {
-    console.log("[SYNC] Fetching fresh login data...");
+    console.log('Fetching fresh login data...');
     const loginResult = await checkLoginStatus();
-    console.log("Login result:", loginResult);
 
     if (loginResult.success) {
       showSuccess("Logged in successfully!", 5000);
-      setUserId(loginResult.userId, 'checkLogin:fresh');
-
-      currentUrl = activeUrl;
-      currentTabId = activeTab?.id || null;
 
       const dropdownResult = await fetchDropdownData();
 
       if (dropdownResult.success) {
-        console.log('[OK] Dropdown data loaded');
-        await cacheLoginData(getUserId(), dropdownResult.data);
-        initializeAllDropdowns();
-        setupEventListeners();
-        loadDropdownData(dropdownResult.data);
-
-        // Initial state: Scan Screen (hide VOD toggle until platform is known)
-        showScanScreen();
-
-        await checkAllSessionStates(); // updates recording sessions on active tabs
-        updateSessionPanelVisibility(); // shows/hides the streams panel
+        console.log('Dropdown data loaded');
+        // Cache for next popup open, then apply the state to the UI.
+        await cacheLoginData(loginResult.userId, dropdownResult.data);
+        await applyLoginState(loginResult.userId, activeUrl, activeTab?.id || null, dropdownResult.data);
       } else {
         showError(`Failed to load dropdown data: ${dropdownResult.error}`);
       }
 
     } else {
-      console.log("[ERROR] Not logged in");
+      console.log('Not logged in');
       setUserId(null, 'checkLogin:notLoggedIn');
       hideLoadingMessage();
       errorHandler.handleAuth(ERROR_MESSAGES.NOT_LOGGED_IN);
@@ -500,10 +496,10 @@ async function handlePasteInUrlBox(event) {
     const urlsToAdd = uniqueNewUrls.slice(0, remainingSlots);
     const discardedCount = uniqueNewUrls.length - urlsToAdd.length;
 
-    // Save all allowed new URLs in the order they were pasted
-    for (const url of urlsToAdd) {
-      await addJob(url, platform);
-    }
+    // Save all allowed new URLs in the order they were pasted.
+    // Parallelize the IndexedDB writes — much faster than sequential awaits
+    // when pasting 50+ URLs at once.
+    await Promise.all(urlsToAdd.map(url => addJob(url, platform)));
 
     // Refresh the list and scroll to the bottom
     const updatedJobs = await getAllJobs(platform);
@@ -563,7 +559,7 @@ async function handleClearAllUrls() {
 
 async function getUrlsFromPage() {
   try {
-    console.log("[SCAN] Scanning page for stream URLs...");
+    console.log('Scanning page for stream URLs...');
 
     // Remember the previous values so we know if anything changed 
     const prevSourceUrl = elements.currentSourceUrlInput.value;
@@ -583,7 +579,7 @@ async function getUrlsFromPage() {
         );
       });
 
-      console.log("[DATA] Stream data from background:", data);
+      console.log('Stream data from background:', data);
 
       // Safety check: only use data if it's for the exact tab we're on
       if (data.tabUrl !== tab.url) {
@@ -640,10 +636,23 @@ async function getUrlsFromPage() {
   updateSessionPanelVisibility(); // shows or hides the active streams panel block at the top based on active recordings.
 }
 
-// Returns the first source URL from the (possibly multi-line) source input
+// Returns the first source URL from the (possibly multi-line) source input.
 function getSelectedSourceUrl() {
   const raw = elements.currentSourceUrlInput?.value || '';
   return raw.split("\n").map(s => s.trim()).find(Boolean) || '';
+}
+
+// Build form data for the given platform and validate it. If validation fails,
+// show the error on the submit button and return null. Used by both
+// submitForm (sports / marketplace) and submitYoutubeForm (social batch).
+async function getValidatedFormData(platform, submitButton) {
+  const formData = getFormData(platform, { userId: getUserId(), getSelectedSourceUrl });
+  const validation = await validateFormData(formData, platform);
+  if (!validation.isValid) {
+    errorHandler.handleValidation(validation, submitButton);
+    return null;
+  }
+  return formData;
 }
 
 
@@ -658,11 +667,11 @@ async function submitForm(screenshotBase64) {
   if (!submitButton) { console.error("Submit button not found"); return; }
 
   try {
-    // Block submission if the current tab is still recording
+    // Block submission if the current tab is still recording.
     const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    const currentTabId = activeTab?.id;
-    if (currentTabId) {
-      const stats = await chrome.runtime.sendMessage({ type: 'GET_STATS', tabId: currentTabId }).catch(() => null);
+    const activeTabId = activeTab?.id;
+    if (activeTabId) {
+      const stats = await chrome.runtime.sendMessage({ type: 'GET_STATS', tabId: activeTabId }).catch(() => null);
       if (stats?.recording) {
         showError('Stop recording on this tab before submitting to Mediascan.');
         setButtonState(submitButton, { text: 'Recording in Progress', color: 'red', resetAfter: 1800 });
@@ -672,22 +681,16 @@ async function submitForm(screenshotBase64) {
 
     setButtonState(submitButton, { text: "Submitting...", color: "gray", loading: true });
 
-    // Collect and validate form data
     const platform = getCurrentPlatform();
-    const formData = getFormData(platform, { userId: getUserId(), getSelectedSourceUrl });
+    const formData = await getValidatedFormData(platform, submitButton);
+    if (!formData) return;
     formData.IsVideoUploaded = false;
 
-    const validation = await validateFormData(formData, platform);
-    if (!validation.isValid) {
-      errorHandler.handleValidation(validation, submitButton);
-      return;
-    }
-
-    // If a video was recorded on this tab, upload it first
-    const capturedVideo = currentTabId ? getCapturedVideo(currentTabId) : null;
+    // If a video was recorded on this tab, upload it first.
+    const capturedVideo = activeTabId ? getCapturedVideo(activeTabId) : null;
     if (capturedVideo) {
       setButtonState(submitButton, { text: 'Uploading video...', color: '#0f766e', loading: true });
-      const upResult = await uploadCurrentSession(currentTabId);
+      const upResult = await uploadCurrentSession(activeTabId);
       if (!upResult) {
         setButtonState(submitButton, { text: 'Upload Failed', color: 'red', resetAfter: 2000 });
         return;
@@ -696,9 +699,7 @@ async function submitForm(screenshotBase64) {
       formData.IsVideoUploaded = true;
     }
 
-    console.log("Submitting form data:", formData);
     const result = await submitDiscoveryData(formData, screenshotBase64, platform);
-    console.log("Submission result:", result);
 
     if (result.success) {
       if (result.partialSuccess) {
@@ -734,33 +735,17 @@ async function submitYoutubeForm(platform) {
   try {
     const tabs = await new Promise(resolve => chrome.tabs.query({ active: true, currentWindow: true }, resolve));
     const currentTabId = tabs[0]?.id;
-    const formData = getFormData(platform, { userId: getUserId(), getSelectedSourceUrl });
 
-    // Validate before doing anything else
-    const validation = await validateFormData(formData, platform);
-    if (!validation.isValid) {
-      if (validation.missingFields.length > 0) {
-        showError(`Please fill the field: ${validation.missingFields[0]}`);
-        setButtonState(submitButton, { text: "Field Missing", color: "red", shake: true, resetAfter: 1500 });
-        return;
-      }
-      if (validation.invalidFields.length > 0) {
-        const firstInvalid = validation.invalidFields[0];
-        showError(firstInvalid.message);
-        setButtonState(submitButton, {
-          text: firstInvalid.field === 'sourceUrl' ? "Invalid Source URL" : "Invalid URL Format",
-          color: "red", shake: true, resetAfter: 1500
-        });
-        return;
-      }
-    }
+    // Validate form data — shared helper handles error display + early return.
+    const formData = await getValidatedFormData(platform, submitButton);
+    if (!formData) return;
 
-    // Block if any stream is still being recorded
+    // Block if any stream is still being recorded on any tab.
     const allStats = await chrome.runtime.sendMessage({ type: 'GET_ALL_STATS' }).catch(() => ({ statsByTabId: {} }));
     const anyRecording = Object.values(allStats?.statsByTabId || {}).some(s => s?.recording);
 
     if (anyRecording) {
-      showError('⏹ Stop all stream recordings before running social media automation.');
+      showError('Stop all stream recordings before running social media automation.');
       setButtonState(submitButton, { text: 'Recording Active', color: 'red', resetAfter: 2000 });
       return;
     }
@@ -847,7 +832,7 @@ function createEditButtonHandler(button, input, label) {
       if (input === elements.currentSourceUrlInput || input === elements.currentM3u8UrlInput) {
         adjustTextareaRows(input, 1, 3);
       }
-      console.log(`[EDIT] ${label} edit mode ON`);
+      console.log(`${label} edit mode ON`);
 
     } else {
       // Exit edit mode — lock field and restore styling
@@ -934,12 +919,12 @@ function setupRefreshDropdownListener() {
     setButtonState(refreshBtn, { text: "Refreshing...", color: "gray", loading: true });
 
     try {
-      console.log("[REFRESH] Fetching fresh dropdown data...");
+      console.log('Fetching fresh dropdown data...');
       // 2. Fetch fresh dropdown data from API
       const dropdownResult = await fetchDropdownData();
 
       if (dropdownResult.success) {
-        console.log('[REFRESH] Dropdown data successfully fetched from server.');
+        console.log('Dropdown data successfully fetched from server.');
 
         // 3. Cache the new data in local storage (updating the timestamp as well)
         // Overwriting the cache completely is the cleanest approach because:
@@ -1177,7 +1162,7 @@ function setupScreenshotModeListeners() {
 // ============================================================
 
 async function initializePopup() {
-  console.log("[INIT] Starting popup...");
+  console.log('Starting popup...');
 
   try {
     // 1. Auth check — loads dropdowns, wires all event listeners, shows scan screen.
@@ -1195,7 +1180,7 @@ async function initializePopup() {
     setupWordCounter('seasonInput', 50);
     setupWordCounter('episodeInput', 50);
 
-    console.log("[OK] Popup ready");
+    console.log('Popup ready');
   } catch (error) {
     console.error("[ERROR] Popup init failed:", error);
     showError("Failed to initialize popup. Please refresh and try again.");

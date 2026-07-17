@@ -210,7 +210,7 @@ export async function addTextOverlay(screenshot, overlayText) {
 }
 
 
-// ✅ Clean URL helper — only removes query part if present
+//  Clean URL helper — only removes query part if present
 export function cleanUrl(url) {
   if (!url || typeof url !== "string") return null;
   const qIndex = url.indexOf("?");

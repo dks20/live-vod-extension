@@ -39,8 +39,6 @@ const selectedValues = {
  * Called when API data is received to populate all dropdown options
  */
 export function loadDropdownData(data) {
-  console.log("Loading dropdown data...");
-
   populateDropdown(DROPDOWN_TYPES.CLIENT, data.clients || [], 'id', 'name');
   populateDropdown(DROPDOWN_TYPES.SEARCH_ENGINE, data.searchengines || [], 'id', 'name');
   populateDropdown(DROPDOWN_TYPES.TV_CHANNELS, data.channels || [], 'id', 'name');
@@ -64,13 +62,10 @@ export function loadDropdownData(data) {
  * Sets up event listeners and initial state for each dropdown container
  */
 export function initializeAllDropdowns() {
-  console.log("Initializing all dropdowns...");
-
-  // Find all dropdown containers and initialize each one
+  // Find all dropdown containers and initialize each one.
   document.querySelectorAll(".dropdown-container").forEach(container => {
-    const type = container.dataset.dropdown; // Get dropdown type from HTML data attribute
+    const type = container.dataset.dropdown; // Read type from HTML data attribute
     initializeDropdownContainer(container, type);
-    // console.log(`Initialized ${type} dropdown`);
   });
 }
 
@@ -86,13 +81,11 @@ function initializeDropdownContainer(container, type) {
   const clearBtn = container.querySelector('.dropdown-clear-btn');
   const inputGroup = container.closest('.input-group');
 
-  // Store dropdown state
+  // Store dropdown state per type: DOM refs + open/closed + selected items.
   dropdownStates[type] = {
     container, input, content, searchBox, itemsContainer, caret, inputGroup, clearBtn,
-    selectedId: null, selectedLabel: null, isOpen: false, items: [] // Added items storage
+    selectedId: null, selectedLabel: null, isOpen: false, items: []
   };
-
-  // console.log("dropdownStates---------------", dropdownStates);
 
   // Setup event listeners
   input.addEventListener('click', () => toggleDropdownVisibility(type));
@@ -167,74 +160,73 @@ function hideDropdownMenu(type) {
   updateDropdownLabelState(type);
 }
 
-/**
- * Select dropdown item
-*/
+// Returns true for dropdowns that allow multiple simultaneous selections:
+// subtitle language (always multi-select), audio language (multi-select on Sports only).
+function isMultiSelectDropdown(type) {
+  return type === DROPDOWN_TYPES.SUBTITLE_LANGUAGE ||
+    (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && isSportsPlatform(getCurrentPlatform()));
+}
+
+// Toggle a multi-select language item on/off without closing the dropdown.
+// Capped at 4 for audio language, 5 for subtitle language.
+function handleMultiSelectLanguage(type, id, label) {
+  const state = dropdownStates[type];
+  if (!state) return;
+
+  const maxSelection = type === DROPDOWN_TYPES.AUDIO_LANGUAGE ? 4 : 5;
+  const index = selectedValues[type].indexOf(id);
+
+  if (index === -1) {
+    // Add — enforce the selection cap.
+    if (selectedValues[type].length >= maxSelection) return;
+    selectedValues[type].push(id);
+  } else {
+    selectedValues[type].splice(index, 1);
+  }
+
+  // Toggle the selected class on the matching item in the dropdown list.
+  const item = state.itemsContainer.querySelector(`[data-value="${id}"]`);
+  if (item) item.classList.toggle('selected');
+
+  // Show "N Selected" in the input field, or empty if all unselected.
+  state.input.value = selectedValues[type].length > 0 ? `${selectedValues[type].length} Selected` : '';
+  state.input.setAttribute('data-value', JSON.stringify(selectedValues[type]));
+
+  renderSelectedLanguageChips(type);
+  updateDropdownLabelState(type);
+}
+
+// Handle a user click on a dropdown item. Delegates multi-select dropdowns to
+// handleMultiSelectLanguage, everything else is single-select.
 async function selectDropdownItem(type, id, label) {
   const state = dropdownStates[type];
   if (!state) return;
 
-  // Handle Multi-Select for Subtitle Language OR Audio Language (only on vod/live)
-  if (type === DROPDOWN_TYPES.SUBTITLE_LANGUAGE ||
-    (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && (isSportsPlatform(getCurrentPlatform())))) {
-
-    // Ensure array for audioLanguage if switching from single select
-    if (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && !Array.isArray(selectedValues[type])) {
-      selectedValues[type] = selectedValues[type] ? [selectedValues[type]] : [];
-    }
-
-    const index = selectedValues[type].indexOf(id);
-    const maxSelection = type === DROPDOWN_TYPES.AUDIO_LANGUAGE ? 4 : 5; // 4 for Audio, 5 for Subtitle
-
-    if (index === -1) {
-      // Check limit
-      if (selectedValues[type].length >= maxSelection) {
-        // Optional: Show a toast or alert
-        // alert(`You can select up to ${maxSelection} languages.`);
-        return;
-      }
-      selectedValues[type].push(id);
-    } else {
-      selectedValues[type].splice(index, 1);
-    }
-
-    // Update UI for multi-select
-    const item = state.itemsContainer.querySelector(`[data-value="${id}"]`);
-    if (item) item.classList.toggle('selected');
-
-    // Update input text
-    state.input.value = selectedValues[type].length > 0 ? `${selectedValues[type].length} Selected` : '';
-    state.input.setAttribute('data-value', JSON.stringify(selectedValues[type]));
-
-    // Render chips
-    renderSelectedLanguageChips(type);
-
-    updateDropdownLabelState(type);
-    // Do NOT close dropdown
+  // Multi-select path: toggle the item, render chips, leave the dropdown open.
+  if (isMultiSelectDropdown(type)) {
+    handleMultiSelectLanguage(type, id, label);
     return;
   }
 
+  // Single-select path.
   state.selectedId = id;
   state.selectedLabel = label;
-
-  // Update UI
   state.input.value = label;
   state.input.setAttribute('data-value', id);
 
-  // Clear search and reset visibility
+  // Clear the search field for next time and un-hide any filtered items.
   state.searchBox.value = '';
   showAllDropdownItems(type);
 
   hideDropdownMenu(type);
   updateDropdownLabelState(type);
 
-  // Update global selected values
+  // Audio language is always stored as an array internally so the data shape
+  // stays consistent across single-select (Social) and multi-select (Sports).
   if (type === DROPDOWN_TYPES.AUDIO_LANGUAGE) {
-    selectedValues[type] = [id]; // Always store as array (even in single-select mode)
-    console.log(`Selected ${type} (Single-Array): ${label} (ID: ${id})`);
-
-    // On non-Sports platforms, audio language is single-select — no chips should show.
-    // Remove any stale chips from the DOM (e.g. leftover from a previous Sports session).
+    selectedValues[type] = [id];
+    // On non-Sports platforms audio language is single-select — wipe any stale
+    // chips left over from a previous Sports session.
     if (!isSportsPlatform(getCurrentPlatform())) {
       document.querySelectorAll(
         `#mandatory-chips-container .chip-${type}, #non-mandatory-chips-container .chip-${type}`
@@ -242,19 +234,16 @@ async function selectDropdownItem(type, id, label) {
     }
   } else {
     selectedValues[type] = id;
-    console.log(`Selected ${type}: ${label} (ID: ${id})`);
   }
 
-  // Handle special cases
+  // Client change has side effects: DDL Index 1 requirement + asset fetch.
   if (type === DROPDOWN_TYPES.CLIENT) {
     updateDDLIndex1Requirement(id);
     handleClientSelection(id, false);
   }
 
-  // Update button visibility when selections change
-  if (window.updateDefaultButtons) {
-    window.updateDefaultButtons();
-  }
+  // Refresh the Mark/Delete Default button visibility since selections changed.
+  updateDefaultButtonsVisibility();
 }
 
 // Add to dropdowns.js - Update UI when client changes
@@ -268,14 +257,13 @@ async function updateDDLIndex1Requirement(clientId) {
 
   if (isNagra) {
     ddlInput1.required = true;
-    // ddlInput1.style.borderColor = '#1a73e8'; // Blue border
     ddlLabel.innerHTML = 'DDL Index 1 <span style="color: red;">*</span>';
-    console.log("🔵 DDL Index 1 is now MANDATORY (Nagra client)");
+    console.log('DDL Index 1 is mandatory (Nagra client)');
   } else {
     ddlInput1.required = false;
     ddlInput1.style.borderColor = '';
     ddlLabel.innerHTML = 'DDL Index 1';
-    console.log("⚪ DDL Index 1 is optional (Non-Nagra client)");
+    console.log('DDL Index 1 is optional (non-Nagra client)');
   }
 }
 
@@ -288,8 +276,6 @@ function populateDropdown(type, items, valueField, labelField) {
     console.warn(`Dropdown ${type} not found`);
     return;
   }
-
-  // console.log(`Populating ${type} with ${items.length} items`);
 
   const html = items.map(item => {
     const isSelected = Array.isArray(selectedValues[type])
@@ -434,66 +420,57 @@ export function refreshAllDropdownStyles() {
 /**
  * Handle client selection (fetch assets)
  */
-async function handleClientSelection(clientId, isSelected = false) {
-  console.log(`Client selected, getting assets...`);
-
-  // Get the asset dropdown state to access its search box
+// Helper: set the asset search box's placeholder text and cursor style.
+// Used by handleClientSelection to update the search box at each phase of the
+// asset fetch (loading, success, empty, failure).
+function setAssetSearchBoxState(placeholder, cursor) {
   const assetState = dropdownStates[DROPDOWN_TYPES.ASSET];
-
-  // Reset cursor style and placeholder when starting to fetch assets
-  if (assetState && assetState.searchBox) {
-    assetState.searchBox.style.cursor = "text";
-    assetState.searchBox.placeholder = "Search assets...";
+  if (assetState?.searchBox) {
+    assetState.searchBox.placeholder = placeholder;
+    assetState.searchBox.style.cursor = cursor;
   }
+}
 
-  // Clear asset selection only when client is changed
+// Fetch and populate the asset dropdown when the user changes the client.
+// Updates the asset search box state at each phase so the user knows what's
+// happening (loading / empty / failed). If isSelected is true, the asset
+// selection is preserved (used when restoring from saved defaults).
+async function handleClientSelection(clientId, isSelected = false) {
+  // Reset search box before fetch.
+  setAssetSearchBoxState('Search assets...', 'text');
+
+  // Clear the existing asset selection only when the user changed client.
   if (!isSelected) {
     selectedValues.asset = null;
     clearDropdownSelection(DROPDOWN_TYPES.ASSET);
   }
-  else {
-    console.log("asset already selected, getting other assets...");
-  }
 
-  // Fetch assets using existing API function
   try {
-    displaySuccessMessage("Connecting to mediacScan to fetch assets...", 0);
-    // changing cursor style and placeholder when waiting for assets
-    if (assetState && assetState.searchBox) {
-      assetState.searchBox.placeholder = "Loading assets...";
-      assetState.searchBox.style.cursor = "not-allowed";
-    }
+    displaySuccessMessage('Connecting to mediascan to fetch assets...', 0);
+    setAssetSearchBoxState('Loading assets...', 'not-allowed');
+
     const result = await fetchAssets(clientId);
 
     if (result.success && result.data) {
-      hideLoadingMessage()
+      hideLoadingMessage();
       if (result.data.length > 0) {
         populateDropdown(DROPDOWN_TYPES.ASSET, result.data, 'id', 'name');
-        console.log(`Found ${result.data.length} assets`);
-        // Reset cursor style when assets are found
-        if (assetState && assetState.searchBox) {
-          assetState.searchBox.style.cursor = "text";
-        }
-      }
-      else {
-        // changing cursor style and placeholder when no assets found 
-        if (assetState && assetState.searchBox) {
-          assetState.searchBox.placeholder = "No assets found";
-          assetState.searchBox.style.cursor = "not-allowed";
-        }
-        console.log("No assets found for this client");
+        console.log(`Found ${result.data.length} assets for client ${clientId}`);
+        // Assets loaded — re-enable the search box.
+        setAssetSearchBoxState('Search assets...', 'text');
+      } else {
+        // No assets returned — keep the cursor blocked so the user can't search
+        // an empty list.
+        setAssetSearchBoxState('No assets found', 'not-allowed');
       }
     } else {
-      // changing cursor style and placeholder when not able to fetch assets
-      if (assetState && assetState.searchBox) {
-        assetState.searchBox.placeholder = "Not able to fetch assets";
-        assetState.searchBox.style.cursor = "not-allowed";
-      }
-      displayLoadingErrorMessage("Failed to fetch assets , check mediascan", 3000);
-      console.error("Failed to fetch assets:", result.error);
+      // API-level failure (e.g. backend returned an error status).
+      setAssetSearchBoxState('Not able to fetch assets', 'not-allowed');
+      displayLoadingErrorMessage('Failed to fetch assets, check mediascan', 3000);
+      console.error('Failed to fetch assets:', result.error);
     }
   } catch (error) {
-    console.error("Failed to fetch assets:", error);
+    console.error('Failed to fetch assets:', error);
   }
 }
 
@@ -530,169 +507,125 @@ export async function restoreAudioLanguageDefault() {
     renderSelectedLanguageChips(DROPDOWN_TYPES.AUDIO_LANGUAGE);
   }
 
-  console.log(`🔁 Audio language default restored: ${label}`);
+  console.log('Audio language default restored:', label);
 }
 
 
 /**
  * Initialize default values functionality  for dropdowns
  */
-export async function initializeDefaultValues() {
-  const markButton = document.getElementById("markDefaultBtn");
-  const deleteButton = document.getElementById("deleteDefaultBtn");
+// Save the user's current dropdown selections as defaults in chrome.storage.local.
+// Subtitle and Website language are excluded. For audio language (multi-select on
+// Sports), only the first selected item is saved as the default.
+async function saveDefaults() {
+  const existingDefaults = await loadDropdownDefaults();
+  const defaultData = {
+    ids: { ...(existingDefaults?.ids || {}) },
+    labels: { ...(existingDefaults?.labels || {}) }
+  };
 
-  if (!markButton || !deleteButton) {
-    console.warn("Default buttons not found");
-    return;
-  }
+  Object.entries(dropdownStates).forEach(([type, state]) => {
+    if (type === DROPDOWN_TYPES.SUBTITLE_LANGUAGE) return;
+    if (type === DROPDOWN_TYPES.WEBSITE_LANGUAGE) return;
 
-  // Load existing defaults
-  await loadDefaults();
-
-  async function saveDefaults() {
-    const existingDefaults = await loadDropdownDefaults();
-    let defaultData = {
-      ids: {},
-      labels: {}
-    };
-
-    if (existingDefaults) {
-      defaultData.ids = { ...existingDefaults.ids };
-      defaultData.labels = { ...existingDefaults.labels };
-    }
-
-    // Add current selections
-    Object.entries(dropdownStates).forEach(([type, state]) => {
-      // Skip subtitle language from defaults
-      if (type === DROPDOWN_TYPES.SUBTITLE_LANGUAGE) return;
-      if (type === DROPDOWN_TYPES.WEBSITE_LANGUAGE) return;
-
-      // Special handling for Audio Language on Default Platform (Multiselect)
-      // Save only the FIRST selected item as default
-      if (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && Array.isArray(selectedValues[type])) {
-        if (selectedValues[type].length > 0) {
-          const firstId = selectedValues[type][0];
-          // Find the label for this ID
-          const item = state.itemsContainer.querySelector(`[data-value="${firstId}"]`);
-          const firstLabel = item ? item.textContent : firstId;
-
-          defaultData.ids[type] = firstId;
-          defaultData.labels[type] = firstLabel;
-          console.log(`💾 Saving first audio language as default: ${firstLabel} (${firstId})`);
-        }
-        return;
+    // For audio language, save only the first selected item as the default.
+    if (type === DROPDOWN_TYPES.AUDIO_LANGUAGE && Array.isArray(selectedValues[type])) {
+      if (selectedValues[type].length > 0) {
+        const firstId = selectedValues[type][0];
+        const item = state.itemsContainer.querySelector(`[data-value="${firstId}"]`);
+        const firstLabel = item ? item.textContent : firstId;
+        defaultData.ids[type] = firstId;
+        defaultData.labels[type] = firstLabel;
       }
-
-      if (state?.selectedId && state?.selectedLabel) {
-        defaultData.ids[type] = state.selectedId;
-        defaultData.labels[type] = state.selectedLabel;
-      }
-    });
-
-    await saveDropdownDefaults(defaultData);
-    displaySuccessMessage(SUCCESS_MESSAGES.DEFAULTS_SAVED, 2000);
-    await updateDefaultButtonsVisibility();
-  }
-
-  async function loadDefaults() {
-    const savedDefaults = await loadDropdownDefaults();
-    if (!savedDefaults) {
-      console.log("📂 No saved defaults found");
       return;
     }
 
-    console.log("📂 Loading saved defaults:", savedDefaults);
-
-    try {
-      // Apply defaults to dropdowns
-      Object.entries(savedDefaults.ids).forEach(([type, id]) => {
-        const state = dropdownStates[type];
-        const label = savedDefaults.labels[type];
-        if (state && id && label) {
-          setDropdownSelection(type, id, label);
-
-          // Force Array for Audio Language
-          if (type === DROPDOWN_TYPES.AUDIO_LANGUAGE) {
-            selectedValues[type] = [id];
-          } else {
-            selectedValues[type] = id;
-          }
-        }
-      });
-      // Special handling for client selection - load assets if client is selected
-      if (selectedValues.client) {
-
-        // Check if client is Nagra and update DDL Index 1 requirement
-        await updateDDLIndex1Requirement(selectedValues.client);
-        await handleClientSelection(selectedValues.client, true);  // Fetch assets for the client
-
-        // Fetch assets for the client if not already selected  
-        if (!selectedValues.asset) {
-          console.log("🔄 Client default selected, fetching assets...");
-        }
-      }
-
-    } catch (error) {
-      console.error("⚠️ Error loading defaults:", error);
-      await chrome.storage.local.remove(["dropdownDefaults"]); // Clean up corrupted data
+    if (state?.selectedId && state?.selectedLabel) {
+      defaultData.ids[type] = state.selectedId;
+      defaultData.labels[type] = state.selectedLabel;
     }
+  });
 
+  await saveDropdownDefaults(defaultData);
+  displaySuccessMessage(SUCCESS_MESSAGES.DEFAULTS_SAVED, 2000);
+  await updateDefaultButtonsVisibility();
+}
 
-    await updateDefaultButtonsVisibility();
-  }
+// Load saved defaults from chrome.storage.local and apply them to the dropdowns.
+// Also handles the side effects of selecting a client default: fetch its assets
+// and update the DDL Index 1 requirement label.
+async function loadDefaults() {
+  const savedDefaults = await loadDropdownDefaults();
+  if (!savedDefaults) return;
 
-  async function deleteDefaults() {
-    await deleteDropdownDefaults();
-    displaySuccessMessage(SUCCESS_MESSAGES.DEFAULTS_DELETED, 2000);
-
-    // Clear all dropdown selections
-    Object.keys(selectedValues).forEach(type => {
-      clearDropdownSelection(type);
+  try {
+    Object.entries(savedDefaults.ids).forEach(([type, id]) => {
+      const state = dropdownStates[type];
+      const label = savedDefaults.labels[type];
+      if (state && id && label) {
+        setDropdownSelection(type, id, label);
+        // Audio language is always stored as an array internally.
+        selectedValues[type] = type === DROPDOWN_TYPES.AUDIO_LANGUAGE ? [id] : id;
+      }
     });
 
-    // Reload dropdown data from cache
-    const { dropdownData } = await chrome.storage.local.get(["dropdownData"]);
-    if (dropdownData) {
-      console.log("🔄 Reloading dropdown data after clearing defaults...");
-      loadDropdownData(dropdownData);
+    // If a client default was loaded, fetch its assets and update DDL Index 1.
+    if (selectedValues.client) {
+      await updateDDLIndex1Requirement(selectedValues.client);
+      await handleClientSelection(selectedValues.client, true);
     }
-
-    await updateDefaultButtonsVisibility();
+  } catch (error) {
+    console.error('Error loading defaults:', error);
+    await chrome.storage.local.remove(['dropdownDefaults']); // wipe corrupted data
   }
 
-  /**
-   * Update default buttons visibility based on current state
-   */
-  async function updateDefaultButtonsVisibility() {
-    const savedDefaults = await loadDropdownDefaults();
-    const hasAnySelection = Object.values(selectedValues).some(value => value !== null);
+  await updateDefaultButtonsVisibility();
+}
 
-    // Show mark button only if there are selections
-    markButton.style.display = hasAnySelection ? "inline-block" : "none";
+// Delete saved defaults from storage, clear all dropdown selections in the UI,
+// and reload the dropdown data from the cached API response.
+async function deleteDefaults() {
+  await deleteDropdownDefaults();
+  displaySuccessMessage(SUCCESS_MESSAGES.DEFAULTS_DELETED, 2000);
 
-    // Show delete button only if defaults exist
-    deleteButton.style.display = savedDefaults ? "inline-block" : "none";
+  Object.keys(selectedValues).forEach(type => clearDropdownSelection(type));
 
-    console.log(`📋 Buttons updated - Selections: ${hasAnySelection}, Defaults: ${!!savedDefaults}`);
+  const { dropdownData } = await chrome.storage.local.get(['dropdownData']);
+  if (dropdownData) loadDropdownData(dropdownData);
+
+  await updateDefaultButtonsVisibility();
+}
+
+// Show/hide the "Mark Default" and "Delete Default" buttons based on whether
+// the user has any current selection and whether any saved defaults exist.
+async function updateDefaultButtonsVisibility() {
+  const markButton = document.getElementById('markDefaultBtn');
+  const deleteButton = document.getElementById('deleteDefaultBtn');
+  if (!markButton || !deleteButton) return;
+
+  const savedDefaults = await loadDropdownDefaults();
+  const hasAnySelection = Object.values(selectedValues).some(v => v !== null && !(Array.isArray(v) && v.length === 0));
+
+  markButton.style.display = hasAnySelection ? 'inline-block' : 'none';
+  deleteButton.style.display = savedDefaults ? 'inline-block' : 'none';
+}
+
+// Wire up the "Mark Default" and "Delete Default" buttons. Called once during
+// popup initialization. The handler functions themselves live at module scope
+// above so any other code in the module can call them directly.
+export async function initializeDefaultValues() {
+  const markButton = document.getElementById('markDefaultBtn');
+  const deleteButton = document.getElementById('deleteDefaultBtn');
+  if (!markButton || !deleteButton) {
+    console.warn('Default buttons not found');
+    return;
   }
 
-  // Event listeners
-  markButton.addEventListener("click", async () => {
-    const selectedCount = Object.values(selectedValues).filter(Boolean).length;
-    console.log(`💾 Marking ${selectedCount} current selections as defaults...`);
-    await saveDefaults();
-  });
+  await loadDefaults();
 
-  deleteButton.addEventListener("click", async () => {
-    console.log("🗑️ Deleting saved defaults...");
-    await deleteDefaults();
-  });
+  markButton.addEventListener('click', () => saveDefaults());
+  deleteButton.addEventListener('click', () => deleteDefaults());
 
-
-  // Make updateDefaultButtonsVisibility globally available for manual triggers
-  window.updateDefaultButtons = updateDefaultButtonsVisibility;
-
-  // Initial button visibility update
   await updateDefaultButtonsVisibility();
 }
 
@@ -703,31 +636,19 @@ function renderSelectedLanguageChips(type) {
   const state = dropdownStates[type];
   if (!state) return;
 
-  // Restore input visibility (if it was hidden by previous experiment)
   state.input.style.display = '';
-  // Remove fake select box if exists
-  const selectBox = state.inputGroup.querySelector('.select-box');
-  if (selectBox) selectBox.remove();
 
-
-  // Determine Target Container based on where the dropdown currently is
+  // Pick the chip container based on which grid the dropdown currently lives in.
   const parentGridId = state.inputGroup.parentElement ? state.inputGroup.parentElement.id : '';
-  let targetContainerId = 'mandatory-chips-container'; // Default
-
-  if (parentGridId === 'non-mandatory-grid') {
-    targetContainerId = 'non-mandatory-chips-container';
-  }
-
+  const targetContainerId = parentGridId === 'non-mandatory-grid'
+    ? 'non-mandatory-chips-container'
+    : 'mandatory-chips-container';
   const container = document.getElementById(targetContainerId);
   if (!container) return;
 
-  // We append to the shared container, so we need to clear ONLY clarity for this specific type
-  // OR we can wrap chips for this type in a span
-  // Easier approach: Just clear existing chips for this type from BOTH containers first
-
-  // clear from mandatory
+  // Clear existing chips for this type from both containers before re-rendering
+  // (chips could be in either container depending on the dropdown's current grid).
   document.querySelectorAll(`#mandatory-chips-container .chip-${type}`).forEach(el => el.remove());
-  // clear from non-mandatory
   document.querySelectorAll(`#non-mandatory-chips-container .chip-${type}`).forEach(el => el.remove());
 
   selectedValues[type].forEach(id => {
@@ -799,12 +720,12 @@ export async function autoSelectDropdownByName(type, scrapedName) {
     state.items.find(i => search.startsWith(i.name.toLowerCase()));
 
   if (match) {
-    console.log(`[Auto-Select] "${type}" → matched "${match.name}" (ID: ${match.id})`);
+    console.log(`[Auto-Select] ${type}: matched "${match.name}" (ID: ${match.id})`);
     await selectDropdownItem(type, match.id, match.name);
     return true;
   }
 
-  console.warn(`[Auto-Select] "${type}" → no match for "${scrapedName}"`);
+  console.warn(`[Auto-Select] ${type}: no match for "${scrapedName}"`);
   return false;
 }
 

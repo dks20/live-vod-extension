@@ -1,155 +1,83 @@
-/**
- * Validation Utilities - Form validation and text processing
- * 
- * Provides validation functions for:
- * - URL and domain validation
- * - Form data completeness checking
- * - Required field validation
- * - Client-specific validation rules
- */
+// validation.js — Form validation, URL validation, and word-count helpers for text inputs.
 
 import { INVALID_SOURCE_URL_VALUES } from '../config.js';
 import { getPlatformConfig, isSocialPlatform, isMarketplacePlatform, REQUIRED_FORM_FIELDS_FOR_SPORTS } from '../platforms.js';
 import { checkIsNagraClient } from './storage.js';
 
-/**
- * Validate if text is a valid URL or domain
- * 
- * Accepts both complete URLs (https://example.com) and domains (example.com)
- * Automatically adds http:// protocol if missing
- * 
- * @param {string} text - The URL or domain to validate
- * @returns {boolean} - True if valid URL/domain, false otherwise
- * 
- * @example
- * isValidUrlOrDomain("https://example.com") // true
- * isValidUrlOrDomain("example.com") // true  
- * isValidUrlOrDomain("invalid") // false
- */
+// Returns true if text is a valid URL or domain (e.g. https://example.com or example.com).
+// Adds http:// automatically if no protocol present.
 export function isValidUrlOrDomain(text) {
-  console.log("🔍 Validating URL/Domain:", text);
-
-  // Basic validation - must be non-empty string
-  if (typeof text !== "string" || !text.trim()) {
-    console.log("❌ Not a valid string or empty");
-    return false;
-  }
+  if (typeof text !== "string" || !text.trim()) return false;
 
   const input = text.trim();
-
-  // Try parsing as URL
   try {
-    // Add http:// if no protocol specified
     const url = new URL(input.includes("://") ? input : "http://" + input);
     const hostname = url.hostname;
-    console.log("Hostname:", hostname);
 
-    // Must have at least domain.tld format
+    // Must have at least domain.tld format.
     const parts = hostname.split(".");
-    if (parts.length < 2) {
-      console.log("Missing TLD");
-      return false;
-    }
+    if (parts.length < 2) return false;
 
-    // Validate each part of hostname
-    // Each part must: contain only letters/numbers/hyphens, not start/end with hyphen
-    const isValid = parts.every(
-      p => /^[a-zA-Z0-9-]+$/.test(p) && !p.startsWith("-") && !p.endsWith("-")
-    );
-
-    console.log(isValid ? "Valid URL/domain" : "Invalid hostname parts");
-    return isValid;
-  } catch (error) {
-    console.log("Invalid URL format:", error.message);
+    // Each part: only letters/numbers/hyphens, not start/end with hyphen.
+    return parts.every(p => /^[a-zA-Z0-9-]+$/.test(p) && !p.startsWith("-") && !p.endsWith("-"));
+  } catch {
     return false;
   }
 }
 
-/**
- * Validate form data for completeness and correctness
- * 
- * Performs comprehensive validation including:
- * - Required field checking
- * - URL format validation  
- * - Client-specific validation (Nagra clients)
- * 
- * @param {Object} formData - Form data object to validate
- * @returns {Object} - Validation result with isValid flag and error details
- * @returns {boolean} returns.isValid - True if all validations pass
- * @returns {Array} returns.missingFields - List of missing required fields
- * @returns {Array} returns.invalidFields - List of fields with validation errors
- */
+// Validate the form data for the active platform.
+// Returns { isValid, missingFields[], invalidFields[] }.
+// - Social/Marketplace: checks requiredFields from the platform config.
+// - Sports (VOD/LIVE): checks REQUIRED_FORM_FIELDS_FOR_SPORTS, validates source
+//   URL format, and requires DDL Index 1 only for Nagra clients.
 export async function validateFormData(formData, platform = "vod") {
   const missingFields = [];
   const invalidFields = [];
 
   if (isSocialPlatform(platform) || isMarketplacePlatform(platform)) {
-    console.log(`Validating for ${platform} platform`);
-
     const config = getPlatformConfig(platform);
     const requiredFields = config.requiredFields || [];
-
     for (const field of requiredFields) {
-      console.log("--------------", field)
       if (!formData[field] || formData[field].toString().trim() === "") {
         missingFields.push(field);
       }
     }
-  }
-  else if (platform === "vod" || platform === "live") {
-    console.log("Validating for Sports platform");
-    // Step 1: Check all required fields are present and not empty
+  } else if (platform === "vod" || platform === "live") {
+    // Step 1: all required fields present.
     for (const field of REQUIRED_FORM_FIELDS_FOR_SPORTS) {
-      if (field === "tvChannelId" && platform === "vod") {
-        continue;
-      }
+      // tvChannel is only required for LIVE, not VOD.
+      if (field === "tvChannelId" && platform === "vod") continue;
       if (!formData[field] || formData[field].toString().trim() === "") {
         missingFields.push(field);
       }
     }
 
-    // Step 2: Validate URL fields
+    // Step 2: source URL must not be a placeholder and must have a valid format.
     const sourceUrl = formData.sourceUrl;
     if (sourceUrl && INVALID_SOURCE_URL_VALUES.includes(sourceUrl)) {
       invalidFields.push({
         field: 'sourceUrl',
         message: 'Source URL is invalid. Please ensure valid iframe URLs are found on the page.'
       });
+    } else if (sourceUrl && !isValidUrlOrDomain(sourceUrl.trim())) {
+      invalidFields.push({
+        field: 'sourceUrl',
+        message: 'Source URL is invalid. Please check the format.'
+      });
     }
 
-    // Validate URL format for source URL
-    if (sourceUrl && !invalidFields.some(f => f.field === 'sourceUrl')) {
-      console.log("🔗 Validating Source URL:", sourceUrl);
-      if (!isValidUrlOrDomain(sourceUrl.trim())) {
-        console.log("❌ Source URL validation failed");
-        invalidFields.push({
-          field: 'sourceUrl',
-          message: 'Source URL is invalid. Please check the format.'
-        });
-      } else {
-        console.log("✅ Source URL validation passed");
-      }
-    }
-    console.log("formData.client", formData.clientId);
+    // Step 3: DDL Index 1 is mandatory for Nagra clients + must be a valid URL if present.
     const isNagra = await checkIsNagraClient(formData.clientId);
-    // Guard ddlIndex1: if it's undefined, .toString() returns the string "undefined"
-    // (not empty), which would wrongly pass validation. Check existence first.
     const ddlIndex1 = formData.ddlIndex1;
     if (isNagra && (!ddlIndex1 || !ddlIndex1.toString().trim())) {
       missingFields.push('ddlIndex1');
-    }
-    // Validate DDL Index 1 (only if not empty)
-    if (ddlIndex1 && ddlIndex1.toString().trim() && !invalidFields.some(f => f.field === 'ddlIndex1')) {
-      console.log("🔗 Validating DDL Index 1:", ddlIndex1);
-      if (!isValidUrlOrDomain(ddlIndex1.toString().trim())) {
-        console.log("❌ DDL Index 1 validation failed");
-        invalidFields.push({
-          field: 'ddlIndex1',
-          message: 'DDL Index 1 is invalid. Please check the format.'
-        });
-      } else {
-        console.log("✅ DDL Index 1 validation passed");
-      }
+    } else if (ddlIndex1 && ddlIndex1.toString().trim() && !isValidUrlOrDomain(ddlIndex1.toString().trim())) {
+      // Guard: .toString() on undefined returns the string "undefined" — check
+      // existence first so we don't falsely validate that string as a URL.
+      invalidFields.push({
+        field: 'ddlIndex1',
+        message: 'DDL Index 1 is invalid. Please check the format.'
+      });
     }
   }
 
@@ -160,33 +88,20 @@ export async function validateFormData(formData, platform = "vod") {
   };
 }
 
-/**
- * Count words in text
- */
+// Count words in a text string (whitespace-separated).
 export function countWordsInText(text) {
-  if (!text || typeof text !== 'string') {
-    return 0;
-  }
-
+  if (!text || typeof text !== 'string') return 0;
   return text.trim().split(/\s+/).filter(word => word.length > 0).length;
 }
 
-
-/**
- * Truncate text to fit within word limit
- */
+// Truncate text to fit within maxWords.
 export function truncateTextToWordLimit(text, maxWords) {
-  if (!text || typeof text !== 'string') {
-    return '';
-  }
-
-  const words = text.trim().split(/\s+/);
-  return words.slice(0, maxWords).join(' ');
+  if (!text || typeof text !== 'string') return '';
+  return text.trim().split(/\s+/).slice(0, maxWords).join(' ');
 }
 
-/**
- * Setup word counter for text input field
- */
+// Wire a real-time word counter to a text input — updates the `.word-limit`
+// span next to the input on every keystroke, truncating if over the limit.
 export function setupWordCounterForInput(inputId, maxWords) {
   const input = document.getElementById(inputId);
   const fieldGroup = input?.closest('.text-field');
@@ -200,25 +115,15 @@ export function setupWordCounterForInput(inputId, maxWords) {
     return;
   }
 
-  // Add input event listener for real-time word counting
-  input.addEventListener("input", () => {
+  const update = () => {
     let words = countWordsInText(input.value);
-
-    // Truncate text if it exceeds word limit
     if (words > maxWords) {
       input.value = truncateTextToWordLimit(input.value, maxWords);
       words = maxWords;
     }
-
-    // Update word count display
     wordLimitSpan.textContent = `(${words} / ${maxWords} words)`;
-  });
+  };
 
-  // Initialize word count display
-  const initialWords = countWordsInText(input.value);
-  wordLimitSpan.textContent = `(${initialWords} / ${maxWords} words)`;
+  input.addEventListener("input", update);
+  update(); // initial count
 }
-
-
-
-

@@ -50,7 +50,7 @@ export async function runBatchAutomation(platform = 'youtube', { isRunning, setR
         while (isRunning?.() ?? true) {
             const jobs = await getNextPendingJobs(platform, 5);
             if (!jobs.length) {
-                console.log('✅ All URLs processed. No pending jobs left.');
+                console.log(' All URLs processed. No pending jobs left.');
                 break;
             }
 
@@ -155,10 +155,24 @@ export async function runBatchAutomation(platform = 'youtube', { isRunning, setR
     } catch (err) {
         console.error('Fatal error in automation:', err);
     } finally {
-        setRunning?.(false); // free the automation lock first
-        try { await chrome.tabs.update(startingTab, { active: true }); }
-        catch (e) { console.warn('Could not return to starting tab:', e); }
-        // Tell the popup automation finished so it can show a status + refresh the URL list.
+        // Free the automation lock first so the tab listeners go back to
+        // broadcasting TAB_CHANGED normally (they're paused while running).
+        setRunning?.(false);
+
+        // Only switch back to the starting tab if we're not already on it.
+        // In shared-screenshot mode we never opened other tabs, so switching
+        // back would be a no-op that still fires onActivated -> TAB_CHANGED and
+        // causes the popup to hide the form right when AUTOMATION_COMPLETE is
+        // trying to show the success toast + cleared URL list.
+        try {
+            const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+            if (activeTab && activeTab.id !== startingTab) {
+                await chrome.tabs.update(startingTab, { active: true });
+            }
+        } catch (e) { console.warn('Could not return to starting tab:', e); }
+
+        // Tell the popup automation finished so it can show the result toast
+        // and refresh the URL list. Popup handles the rest of the cleanup.
         try {
             await chrome.runtime.sendMessage({
                 type: 'AUTOMATION_COMPLETE',
@@ -167,6 +181,6 @@ export async function runBatchAutomation(platform = 'youtube', { isRunning, setR
                 failureCount: totalFailure,
             });
         } catch (_) { /* popup may be closed */ }
-        console.log('Automation finished or stopped.');
+        console.log('Automation finished.');
     }
 }

@@ -30,7 +30,7 @@ import { deleteJob, getAllJobs } from '../utils/storage.js';
 export function toggleMediaScanButton(total, checked) {
     const btn = document.getElementById(ELEMENT_IDS.SEND_TO_MEDIASCAN);
     if (!btn) {
-        console.warn('⚠️ toggleMediaScanButton: submit button not found');
+        console.warn('toggleMediaScanButton: submit button not found');
         return;
     }
 
@@ -56,7 +56,7 @@ export function updateUrlCounts(total, pending, checked, failed, callbacks = {})
         if (elements.socialUrlList?.parentNode) {
             elements.socialUrlList.parentNode.insertBefore(bar, elements.socialUrlList);
         } else {
-            console.warn('⚠️ updateUrlCounts: socialUrlList not found');
+            console.warn('updateUrlCounts: socialUrlList not found');
         }
     }
     // Make the bar a flex row: stats on the left, "Clear All" on the right
@@ -87,7 +87,7 @@ export function updateUrlCounts(total, pending, checked, failed, callbacks = {})
                style="margin-left:8px; padding:2px 7px; font-size:11px; font-weight:600;
                       background:#c30010; color:#fff; border:none; border-radius:4px;
                       cursor:pointer; white-space:nowrap;">
-               🗑 Clear All
+                Clear All
            </button>`
         : '';
 
@@ -113,19 +113,16 @@ async function _handleFailedJobsClick(total, pending, checked, callbacks) {
             return;
         }
 
-        // Download failed jobs as a CSV file
+        // Download failed jobs as a CSV file.
         exportFailedJobsToCSV?.(failedJobs, callbacks);
 
-        // Remove each failed job from the database
-        for (const job of failedJobs) {
-            console.log("🗑️ Removing failed job:", job.url);
-            await deleteJob?.(job.url, platform);
-        }
+        // Remove failed jobs from IndexedDB in parallel — faster than sequential awaits.
+        await Promise.all(failedJobs.map(job => deleteJob?.(job.url, platform)));
 
-        // Refresh the counter to show 0 failed
+        // Refresh the counter to show 0 failed.
         updateUrlCounts(total, pending, checked, 0, callbacks);
     } catch (err) {
-        console.error("❌ Error processing failed jobs:", err);
+        console.error("Error processing failed jobs:", err);
         callbacks.showError?.("Couldn't load failed URLs.", 2000);
     }
 }
@@ -254,7 +251,7 @@ function _buildUrlRow(item, platform) {
             const updated = await getAllJobs(platform);
             populateSocialUrlList(updated, platform);
         } catch (err) {
-            console.error("❌ Error deleting job:", err);
+            console.error("Error deleting job:", err);
             alert("Failed to delete. Check console for details.");
         }
     };
