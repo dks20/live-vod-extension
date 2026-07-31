@@ -81,7 +81,7 @@ export async function setupToggle(activeUrl, callbacks = {}, messages = {}) {
         return;
     }
 
-    // "Validate & Save" — collect unchecked URLs, send to backend for Phase 1 validation.
+    // "Validate" — collect unchecked URLs, send to backend for Phase 1 validation.
     validateAndSaveBtn.onclick = async () => {
         const platform = getCurrentPlatform();
 
@@ -97,6 +97,7 @@ export async function setupToggle(activeUrl, callbacks = {}, messages = {}) {
         // Filter down to URLs the backend hasn't seen yet.
         const allurls = await getAllJobs?.(platform) || [];
         const sourceUrls = allurls.filter(job => !job.checked).map(job => job.url);
+        console.log(sourceUrls);
 
         // Guard: don't send an empty list — the backend returns 400.
         if (sourceUrls.length === 0) {

@@ -1,6 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MediaScan Chrome Extension",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyFAFEaDjVK5KdDv7J6zU4QWmHqHlB3ZAp+9HWEowohmY8YFG9+rlZk2lHNyJ4weiPdmn5z5mbq+LUE6BZF7983KI20Hc3SNtj44I/9Wm2qk9+S2sk74/6cldxaHDb9ZkwFLbasL8Pk4kDX7DhNFIwGPf5g9b8rWJu5j/hLV/7gojM/dSBN5WU2bVvYHVlNE4a3FM2DsI46eJapUKDhzHOj8mvNsaT1lg61AHAIGCK/u3QHySVYb8oru+H/NBZRQFoHqq957rswIOxjez1zpgUNhM/81/5dWgtfOtLrh7HOjggG61Qr335RBoA2XaYMCvPiBRKNeJzSC0i95xUPJfPwIDAQAB",
   "version": "1.2.9",
   "icons": {
     "16": "icons/logo16.png",
@@ -19,7 +20,9 @@
     "scripting",
     "webRequest",
     "webNavigation",
-    "alarms"
+    "alarms",
+    "nativeMessaging",
+    "cookies"
   ],
   "background": {
     "service_worker": "background.js",

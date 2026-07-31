@@ -115,7 +115,7 @@ export const PLATFORM_REGISTRY = {
 
         urlExtractionRegex: /(?:https?:\/\/)?(?:www\.)?instagram\.com\/(?:[^\/]+\/)?(?:p|reels?)(?:\/([A-Za-z0-9_-]+))?\/?(?:\?[^\s]*)?/g,
         normalizeUrlMatch: (m) => {
-            return m[0];
+            return m[0].endsWith('/') ? m[0] : m[0] + '/';
         },
 
         supportsAutoScreenshot: true,
@@ -129,9 +129,8 @@ export const PLATFORM_REGISTRY = {
 
         urlExtractionRegex: /(?:https?:\/\/)?(?:www\.)?tiktok\.com\/@[^\s\/]+\/(?:video\/\d+|photo\/\d+|live)(?:\?[^\s]*)?/g,
         normalizeUrlMatch: (m) => {
-            return m[0] + '/';
+            return m[0].endsWith('/') ? m[0] : m[0] + '/';
         },
-
         supportsAutoScreenshot: true,
         requiredFields: ['userId', 'clientId', 'assetId', 'countryId', 'audioLanguageId', 'infringementId', 'clientShare', 'keyword', 'qualityOfPrintId'],
         hiddenFields: ['searchEngine']
@@ -157,7 +156,7 @@ export const PLATFORM_REGISTRY = {
 
         urlExtractionRegex: /(?:https?:\/\/)?(?:www\.)?(?:twitter|x)\.com\/[A-Za-z0-9_]+\/status\/\d+(?:\/(?:photo|video)(?:\/\d+)?)?/g,
         normalizeUrlMatch: (m) => {
-            return m[0] + '/';
+            return m[0].endsWith('/') ? m[0] : m[0] + '/';
         },
         supportsAutoScreenshot: true,
         requiredFields: ['userId', 'clientId', 'assetId', 'countryId', 'audioLanguageId', 'infringementId', 'clientShare', 'keyword', 'qualityOfPrintId'],

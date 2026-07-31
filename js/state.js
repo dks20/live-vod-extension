@@ -17,6 +17,7 @@ let istoggled = false;  // Toggle state for reporting one/all URLs
 
 // ── User ──
 let userId = null;  // Current user ID from login
+let userName = null; // Current user Name from login
 
 // ── Screenshot ──
 let capturedScreenshotBase64 = null;  // Base64 encoded screenshot
@@ -36,6 +37,9 @@ export const setToggled = (val) => { istoggled = val; };
 
 export const setUserId = (id) => { userId = id; };
 export const getUserId = () => userId;
+
+export const setUserName = (name) => { userName = name; };
+export const getUserName = () => userName;
 
 export const setCapturedScreenshot = (val) => { capturedScreenshotBase64 = val; };
 export const getScreenshot = () => capturedScreenshotBase64;

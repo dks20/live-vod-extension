@@ -19,13 +19,14 @@ import { elements } from './dom.js';
 // source URL + M3U8 + DDL, marketplace adds listingTitle/sellerName/etc.
 // `dependencies` carries userId and getSelectedSourceUrl to avoid circular imports.
 export function getFormData(platform = 'vod', dependencies = {}) {
-    const { userId = null, getSelectedSourceUrl } = dependencies;
+    const { userId = null, userName = null, getSelectedSourceUrl } = dependencies;
     const config = getPlatformConfig(platform);
     const hasClientShare = config?.ui?.dropdowns?.clientShare?.[0] !== false;
 
     // Base fields shared across all platforms.
     const formData = {
         userId,
+        userName: userName || 'DK.SINGH',
         clientId: getSelectedValue('client'),
         assetId: getSelectedValue('asset'),
         infringementId: getSelectedValue('infringement'),

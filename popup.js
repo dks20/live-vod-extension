@@ -20,12 +20,14 @@ import { ELEMENT_IDS, UI_MESSAGES, ERROR_MESSAGES, DROPDOWN_TYPES, MAX_URLS_LIMI
 import { PLATFORMS, isSocialPlatform, isSportsPlatform, isMarketplacePlatform, getPlatformConfig, identifyPlatformFromUrl } from './js/platforms.js';
 import {
   setUserId, getUserId,
+  setUserName, getUserName,
   getCurrentPlatform, setCurrentPlatform,
   isToggled, setToggled,
   getScreenshot,
   getCapturedVideo, setCapturedVideo, getAllCapturedVideos
 } from './js/state.js';
 import { captureScreenshotWithRetry, getSystemTimeUTC } from './js/modules/screenshots.js';
+import { captureFullPageScreenshot } from './js/utils/fullPageCapturer.js';
 import { addTextOverlay } from './js/utils/ui.js';
 
 import {
@@ -171,7 +173,7 @@ const errorHandler = {
 
 // Returns a fresh callbacks object — call this each time you set up the toggle
 const buildToggleCallbacks = () => ({
-  getFormData: (platform) => getFormData(platform, { userId: getUserId(), getSelectedSourceUrl }),
+  getFormData: (platform) => getFormData(platform, { userId: getUserId(), userName: getUserName(), getSelectedSourceUrl }),
   validateFormData,
   errorHandler,
   setButtonState,
@@ -203,6 +205,11 @@ function showScanScreen() {
 
 let currentUrl = null;
 let currentTabId = null;
+// Track which social platform was last set up so we only reset the
+// upload-mode toggle when the platform actually changes. This prevents
+// the "Send all to Mediascan" glitch that clobbered single mode on
+// every re-scan of the same tab.
+let _lastSocialPlatform = null;
 
 async function performScan() {
   if (!currentUrl || !currentTabId) return;
@@ -241,9 +248,18 @@ async function performScan() {
 
     if (isSocialPlatform(platform)) {
       const urls = await getAllJobs(platform);
-      populateSocialUrlList(urls, platform);
+      // Only show pending+failed URLs in the list; cleared ones are already gone.
+      populateSocialUrlList(urls.filter(j => j.status !== 'completed'), platform);
       await setupToggle(currentUrl, buildToggleCallbacks(), UI_MESSAGES);
-      resetToggleToBatchMode(UI_MESSAGES);
+      // Only reset the toggle to batch mode when switching to a DIFFERENT
+      // social platform (e.g. Instagram → TikTok). Staying on the same
+      // platform (re-scan, paste new URLs) must keep whatever mode the user
+      // chose — including single-URL mode — so the toggle state is not lost
+      // and the button text does not flicker back to "Send all to Mediascan".
+      if (platform !== _lastSocialPlatform) {
+        resetToggleToBatchMode(UI_MESSAGES);
+        _lastSocialPlatform = platform;
+      }
     } else if (isSportsPlatform(platform)) {
       await getUrlsFromPage();
     } else if (isMarketplacePlatform(platform)) {
@@ -284,8 +300,11 @@ async function handleTabContextChange(tabId, url) {
     currentTabId = tabId;
 
     // One-call reset: clear form, hide capture card, reset screenshot toggle,
-    // show Scan Page card.
+    // show Scan Page card. Also clear the platform tracker so the next
+    // performScan() correctly resets the upload-mode toggle for the new tab.
+    _lastSocialPlatform = null;
     resetPopupForNewTab();
+
 
     // Check video/stream recording sessions on other tabs so the streams panel
     // at the top reflects the current browser state.
@@ -298,13 +317,16 @@ async function handleTabContextChange(tabId, url) {
   }
 }
 
-// Listen for messages sent from the background script
+// Listen for background messages sent to the popup
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+
+  // Active tab changed — refresh popup UI for the new tab context
   if (message.type === 'TAB_CHANGED') {
     handleTabContextChange(message.tabId, message.url);
     sendResponse({ received: true });
   }
 
+  // Video thumbnail preview ready — display thumbnail image in UI
   if (message.type === 'VIDEO_PREVIEW_READY') {
     const tabId = sender.tab?.id;
     if (tabId) {
@@ -315,34 +337,118 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse({ received: true });
   }
 
+  // Stream recording active on tab — block automation and show error
   if (message.type === 'AUTOMATION_BLOCKED') {
     showError('⏹ ' + (message.reason || 'Stop all stream recordings before running automation.'));
     sendResponse({ received: true });
   }
 
+  // MediaScan API server unreachable — display warning status in popup
+  if (message.type === 'SERVER_UNREACHABLE') {
+    const text = document.getElementById('pwProgressText');
+    if (text) text.textContent = `⚠️ MediaScan Server Unreachable — Retrying...`;
+    showError(message.message || 'MediaScan Server Unreachable. Check LAN/VPN connection.');
+  }
+
+  // Playwright live progress update — update progress bar and counters (X/Y ✓ok ✗fail)
+  if (message.type === 'PLAYWRIGHT_PROGRESS') {
+    const { completed, total, succeeded, failed, phase } = message;
+    const container = document.getElementById('pwProgressContainer');
+    const fill = document.getElementById('pwProgressFill');
+    const text = document.getElementById('pwProgressText');
+    if (container) container.style.display = 'block';
+    if (fill) fill.style.width = total > 0 ? `${(completed / total) * 100}%` : '0%';
+    if (text) {
+      let etaText = '';
+      if (message.etaMs && message.etaMs > 0) {
+        const etaMin = Math.floor(message.etaMs / 60000);
+        const etaSec = Math.ceil((message.etaMs % 60000) / 1000);
+        etaText = etaMin > 0 ? ` ~ ${etaMin}m${etaSec}s left` : ` ~ ${etaSec}s left`;
+      }
+      
+      // Show phase message if available (e.g., "Waiting for video...", "Taking screenshot...")
+      const phaseText = phase ? `${phase} ` : '';
+      text.textContent = `${phaseText}${completed}/${total} ✓${succeeded} ✗${failed}${etaText}`;
+    }
+    sendResponse({ received: true });
+  }
+
+  // Playwright preview thumbnail — every 5th screenshot + the last one of
+  // each batch. Append a small <img> to the horizontal strip, keeping at
+  // most the 5 most recent previews visible (oldest slides out left).
+  if (message.type === 'PLAYWRIGHT_PREVIEW') {
+    const strip = document.getElementById('pwPreviewStrip');
+    if (strip && message.imageData) {
+      // Deduplicate: ignore if a thumbnail for this exact URL already exists in the strip
+      const existing = Array.from(strip.children).find(img => img.dataset.url === message.url);
+      if (existing) {
+        existing.src = message.imageData;
+        existing.title = `#${message.index} ${message.url}`;
+      } else {
+        const img = document.createElement('img');
+        img.src = message.imageData;
+        img.dataset.url = message.url || '';
+        img.title = `#${message.index} ${message.url}`;
+        img.style.cssText = 'height:70px; width:auto; border-radius:4px; border:1px solid #333; flex-shrink:0;';
+        strip.appendChild(img);
+        // Only keep the last 5 previews — remove the oldest if we exceed.
+        while (strip.children.length > 5) {
+          strip.removeChild(strip.firstElementChild);
+        }
+        // Auto-scroll the strip so the latest preview is always visible.
+        strip.scrollLeft = strip.scrollWidth;
+      }
+    }
+    sendResponse({ received: true });
+  }
+
+  // Batch processing completed — hide progress bar, update submit button, refresh URL list
   if (message.type === 'AUTOMATION_COMPLETE') {
-    // Background finished sending URLs to backend. Show a result toast, refresh
-    // the URL list so accepted URLs disappear, and reset the screenshot toggle
-    // so the next batch starts clean on "Each URL".
     const ok = message.successCount || 0;
     const fail = message.failureCount || 0;
     const btn = document.getElementById('sendToMediaScan');
+    // Hide progress bar + stop button
+    const container = document.getElementById('pwProgressContainer');
+    if (container) container.style.display = 'none';
+    const stopBtn = document.getElementById('pwStopBtn');
+    // Hide and re-enable the Stop button (also clears the disabled state set on click).
+    const stopBtn2 = document.getElementById('pwStopBtn');
+    if (stopBtn2) { 
+      stopBtn2.style.display = 'none'; 
+      stopBtn2.disabled = false; 
+      stopBtn2.textContent = 'Stop';
+      // Clear stop timeout if it exists
+      if (stopBtn2._stopTimeout) {
+        clearTimeout(stopBtn2._stopTimeout);
+        stopBtn2._stopTimeout = null;
+      }
+    }
+    // Clear the preview strip so the next batch starts fresh.
+    const strip = document.getElementById('pwPreviewStrip');
+    if (strip) strip.innerHTML = '';
     if (fail === 0 && ok > 0) {
-      showSuccess(`${ok} URL${ok === 1 ? '' : 's'} sent successfully.`);
+      const totalSec = message.totalMs ? `${(message.totalMs / 1000).toFixed(0)}s` : '';
+      showSuccess(`${ok} URL${ok === 1 ? '' : 's'} sent successfully.${totalSec ? ' (total: ' + totalSec + ')' : ''}`);
       if (btn) setButtonState(btn, { text: "Success!", color: "green", resetAfter: 2500 });
     } else if (ok > 0 && fail > 0) {
       showError(`${ok} done, ${fail} failed. See the URL list for failed rows.`);
       if (btn) setButtonState(btn, { text: "Partial Success", color: "orange", resetAfter: 3000 });
-    } else {
+    } else if (fail > 0) {
       showError(`All ${fail} URL${fail === 1 ? '' : 's'} failed.`);
       if (btn) setButtonState(btn, { text: "Failed", color: "red", resetAfter: 2500 });
     }
+    // Refresh URL list — show only jobs that are still pending or failed so
+    // the user can see what needs attention. Wait 500ms for IDB updates to
+    // settle (stop() marks jobs async and they may not be committed yet).
     (async () => {
+      await new Promise(r => setTimeout(r, 500));
       const platform = message.platform || getCurrentPlatform();
-      if (isSocialPlatform(platform)) {
+      if (platform && isSocialPlatform(platform)) {
         const remaining = await getAllJobs(platform);
-        populateSocialUrlList(remaining, platform);
+        // Show only jobs that still need attention (pending = not yet sent, failed = retry needed).
+        populateSocialUrlList(remaining.filter(j => j.status === 'pending' || j.status === 'failed'), platform);
       }
+      // Reset screenshot mode only (not the upload-mode toggle).
       resetScreenshotModeState();
     })();
     sendResponse({ received: true });
@@ -379,8 +485,9 @@ function showVideoPreview(previewUrl) {
 // and the fresh-fetch path in checkLogin so the two stay in sync.
 // Sets the user ID, current URL/tab, initializes dropdowns, wires listeners,
 // loads dropdown data, shows the Scan Page screen, and refreshes the streams panel.
-async function applyLoginState(userId, activeUrl, activeTabId, dropdownData) {
+async function applyLoginState(userId, userName, activeUrl, activeTabId, dropdownData) {
   setUserId(userId, 'checkLogin');
+  setUserName(userName || 'DK.SINGH');
   currentUrl = activeUrl;
   currentTabId = activeTabId;
 
@@ -403,7 +510,7 @@ async function checkLogin() {
 
   if (cached.isCacheValid) {
     console.log('Using cached login data');
-    await applyLoginState(cached.loginInfo.userId, activeUrl, activeTab?.id || null, cached.dropdownData);
+    await applyLoginState(cached.loginInfo.userId, cached.loginInfo.userName, activeUrl, activeTab?.id || null, cached.dropdownData);
     return;
   }
 
@@ -422,8 +529,8 @@ async function checkLogin() {
       if (dropdownResult.success) {
         console.log('Dropdown data loaded');
         // Cache for next popup open, then apply the state to the UI.
-        await cacheLoginData(loginResult.userId, dropdownResult.data);
-        await applyLoginState(loginResult.userId, activeUrl, activeTab?.id || null, dropdownResult.data);
+        await cacheLoginData(loginResult.userId, dropdownResult.data, loginResult.userName);
+        await applyLoginState(loginResult.userId, loginResult.userName, activeUrl, activeTab?.id || null, dropdownResult.data);
       } else {
         showError(`Failed to load dropdown data: ${dropdownResult.error}`);
       }
@@ -646,7 +753,7 @@ function getSelectedSourceUrl() {
 // show the error on the submit button and return null. Used by both
 // submitForm (sports / marketplace) and submitYoutubeForm (social batch).
 async function getValidatedFormData(platform, submitButton) {
-  const formData = getFormData(platform, { userId: getUserId(), getSelectedSourceUrl });
+  const formData = getFormData(platform, { userId: getUserId(), userName: getUserName(), getSelectedSourceUrl });
   const validation = await validateFormData(formData, platform);
   if (!validation.isValid) {
     errorHandler.handleValidation(validation, submitButton);
@@ -765,21 +872,42 @@ async function submitYoutubeForm(platform) {
       return;
     }
 
-    // Start background automation. In "same profile" mode, pass the captured
-    // screenshot so the background reuses it for every URL without navigation.
     setButtonState(submitButton, {
-      text: screenshotMode === 'one-for-all' ? 'Sending…' : 'Starting…',
+      text: 'Starting…',
       color: 'orange',
       resetAfter: 3000
     });
+
+    // Playwright queue path — show fresh progress bar even if a previous
+    // session is still running (the queue just extends the existing one).
+    const allJobs = await getAllJobs(platform);
+    const pendingJobs = allJobs.filter(j => j.status === 'pending');
+    const total = pendingJobs.length;
+
+    const container = document.getElementById('pwProgressContainer');
+    const fill = document.getElementById('pwProgressFill');
+    const text = document.getElementById('pwProgressText');
+    if (container) container.style.display = 'block';
+    if (fill) fill.style.width = '0%';
+    if (text) text.textContent = `0/${total} ✓0 ✗0`;
+    // Reveal the Stop button while a batch is (about to be) running.
+    const stopBtn = document.getElementById('pwStopBtn');
+    if (stopBtn) stopBtn.style.display = 'inline-block';
+
+    // Single unified message — the background router picks the right path per platform.
     chrome.runtime.sendMessage({
-      action: "openAndCapture",
+      action: 'openAndCapture',
       platform,
-      originalTabId: currentTabId,
       formData,
+      originalTabId: currentTabId,
       screenshotMode,
       sharedScreenshot: screenshotMode === 'one-for-all' ? profileScreenshotDataUrl : null,
     });
+
+    // Clear the URL box immediately so the user can paste the next batch right away.
+    // URLs are safe in IndexedDB — they stay there until confirmed uploaded.
+    // Any failures will reappear in the list when AUTOMATION_COMPLETE fires.
+    populateSocialUrlList([], platform);
 
   } catch (error) {
     console.error("[WARN] Network error in submitYoutubeForm:", error);
@@ -1086,6 +1214,58 @@ function setupFormListeners() {
       }
     }
   };
+
+  // Stop button: tells the Playwright queue to finish the current URL then halt.
+  // The queue manager will send AUTOMATION_COMPLETE when the stop is acknowledged.
+  const stopBtn = document.getElementById('pwStopBtn');
+  if (stopBtn) {
+    stopBtn.onclick = () => {
+      // Clear any existing timeout
+      if (stopBtn._stopTimeout) {
+        clearTimeout(stopBtn._stopTimeout);
+        stopBtn._stopTimeout = null;
+      }
+      
+      // Send stop message to service worker
+      chrome.runtime.sendMessage({ action: 'stop_automation' }).then(() => {
+        console.log('[Popup] Stop message sent to service worker');
+      }).catch((err) => {
+        console.error('[Popup] Failed to send stop message:', err);
+        // Re-enable button if message failed
+        stopBtn.disabled = false;
+        stopBtn.textContent = 'Stop';
+        if (stopBtn._stopTimeout) {
+          clearTimeout(stopBtn._stopTimeout);
+          stopBtn._stopTimeout = null;
+        }
+      });
+      
+      // Immediate visual feedback so user knows the click registered.
+      stopBtn.disabled = true;
+      stopBtn.textContent = 'Stopping…';
+      const text = document.getElementById('pwProgressText');
+      if (text) {
+        const currentText = text.textContent || '';
+        // Only add "stopping…" if not already there
+        if (!currentText.includes('stopping')) {
+          text.textContent = currentText + ' — stopping…';
+        }
+      }
+      
+      // Safety timeout: reset button if stop doesn't complete within 30 seconds
+      // This handles the case where the stop message doesn't reach the native host
+      stopBtn._stopTimeout = setTimeout(() => {
+        console.warn('[Popup] Stop timeout — resetting button');
+        stopBtn.disabled = false;
+        stopBtn.textContent = 'Stop';
+        stopBtn._stopTimeout = null;
+        if (text) {
+          const currentText = text.textContent || '';
+          text.textContent = currentText.replace(' — stopping…', ' — stop timeout');
+        }
+      }, 30000);
+    };
+  }
 }
 
 // Wires the screenshot mode toggle (Each URL / Same profile) and the capture button.
@@ -1132,8 +1312,11 @@ function setupScreenshotModeListeners() {
     captureBtn.onclick = async () => {
       try {
         captureBtn.disabled = true;
-        captureBtn.textContent = 'Capturing…';
-        const dataUrl = await captureScreenshotWithRetry();
+        captureBtn.textContent = 'Scrolling 0%…';
+        // High-resolution full-page scrolling screenshot
+        const dataUrl = await captureFullPageScreenshot((percent) => {
+          captureBtn.textContent = `Scrolling ${percent}%…`;
+        });
         // Stamp the profile URL and UTC timestamp directly onto the image.
         const profileUrl = (profileUrlDisplay?.textContent || '').trim();
         const overlayText = [
@@ -1145,10 +1328,10 @@ function setupScreenshotModeListeners() {
           previewImg.src = profileScreenshotDataUrl;
           previewImg.style.display = 'block';
         }
-        showSuccess('Profile screenshot captured — will be reused for all URLs.');
+        showSuccess('High-res profile screenshot captured — will be reused for all URLs.');
       } catch (err) {
         console.error('Profile screenshot failed:', err);
-        showError('Failed to capture screenshot');
+        showError('Failed to capture profile screenshot: ' + (err.message || 'Error'));
       } finally {
         captureBtn.disabled = false;
         captureBtn.textContent = 'Capture Screenshot';

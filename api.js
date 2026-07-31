@@ -18,9 +18,15 @@ export async function checkLoginStatus() {
       credentials: 'include',
     });
     const result = await response.json();
+    console.log('login result', result)
 
     if (result.message === 'User Logged In!') {
-      return { success: true, userId: result.data.userId, message: result.message };
+      return { 
+        success: true, 
+        userId: result.data.userId, 
+        userName: result.data.user || result.data.username || '', 
+        message: result.message 
+      };
     }
     return { success: false, message: 'User not logged in' };
   } catch (error) {

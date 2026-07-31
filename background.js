@@ -10,6 +10,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { setupMessageRouter } from './js/background/messageRouter.js';
+import { resetProcessingJobs } from './js/utils/storage.js';
+import { SOCIAL_PLATFORMS } from './js/platforms.js';
 
 // ── Shared State ──────────────────────────────────────────────────────────────
 // tabId → { tabUrl, lastAny, m3u8, ts, flv, language, iframeSrc }
@@ -31,6 +33,22 @@ chrome.runtime.onInstalled.addListener(() => {
 
 // Register the message router (handlers live in messageHandlers.js, router in messageRouter.js)
 setupMessageRouter({ tabIdToLatest, isRunning, setRunning, setTabId });
+
+// ── Crash recovery: reset orphaned "processing" jobs back to "pending" ─────────
+// If the service worker was killed while a batch was being processed by the
+// native host, the URLs remain marked "processing" in IDB and would never be
+// retried. On every service worker startup, sweep all social stores and
+// demote any such jobs back to "pending" so they reappear in the popup.
+(async () => {
+  for (const platform of SOCIAL_PLATFORMS) {
+    try {
+      const count = await resetProcessingJobs(platform);
+      if (count > 0) console.log(`[Recovery] Reset ${count} orphaned job(s) for ${platform}`);
+    } catch (err) {
+      console.warn(`[Recovery] Failed for ${platform}:`, err.message);
+    }
+  }
+})();
 
 // ── Media URL Regex ───────────────────────────────────────────────────────────
 const mediaRegex = /https?:\/\/.*(?:\.(m3u8|ts|flv|mp4)|[\/=](m3u8|ts|flv|mp4)(?:[\/&?]|$))/i;

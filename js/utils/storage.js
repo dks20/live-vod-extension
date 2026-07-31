@@ -50,13 +50,13 @@ export async function getCachedLoginData() {
 /**
  * Cache login data and dropdown data
  */
-export async function cacheLoginData(userId, dropdownData) {
+export async function cacheLoginData(userId, dropdownData, userName = "") {
   try {
     await chrome.storage.local.set({
-      loginInfo: { userId, timestamp: Date.now() },
+      loginInfo: { userId, userName, timestamp: Date.now() },
       dropdownData
     });
-    console.log("Login data cached successfully");
+    console.log("Login data cached successfully with user:", userName);
   } catch (error) {
     console.error("Failed to cache data:", error);
   }
@@ -387,4 +387,74 @@ export async function getNextPendingJobs(platform, limit = 5) {
     };
     request.onerror = (e) => reject(e.target.error);
   });
+}
+
+// ---------- MARK JOBS AS PROCESSING ----------
+// Atomically promote a list of URLs from "pending" to "processing" so a
+// second concurrent enqueue() call cannot pick up the same URLs. Resolves
+// with the list of {url, cookies} that were successfully marked.
+export async function markJobsProcessing(urls, platform) {
+  const db = await openDB();
+  const tx = db.transaction(getStoreName(platform), "readwrite");
+  const store = tx.objectStore(getStoreName(platform));
+  await Promise.all(urls.map(url =>
+    new Promise((resolve) => {
+      const getReq = store.get(url);
+      getReq.onsuccess = () => {
+        const job = getReq.result;
+        if (job && job.status === 'pending') {
+          job.status = 'processing';
+          job.lastUpdated = Date.now();
+          store.put(job);
+        }
+        resolve();
+      };
+      getReq.onerror = () => resolve();
+    })
+  ));
+  await new Promise((resolve) => { tx.oncomplete = () => resolve(); tx.onerror = () => resolve(); });
+}
+
+// ---------- GET PROCESSING JOBS ----------
+// Returns all jobs currently in "processing" status. Used at service worker
+// startup to detect orphaned batches (native host crashed) so they can be
+// reset back to "pending" for user retry.
+export async function getProcessingJobs(platform) {
+  const db = await openDB();
+  const tx = db.transaction(getStoreName(platform), "readonly");
+  const store = tx.objectStore(getStoreName(platform));
+  const index = store.index("status");
+
+  const jobs = [];
+  return new Promise((resolve, reject) => {
+    const req = index.openCursor(IDBKeyRange.only("processing"));
+    req.onsuccess = (e) => {
+      const cursor = e.target.result;
+      if (cursor) { jobs.push(cursor.value); cursor.continue(); }
+      else resolve(jobs);
+    };
+    req.onerror = (e) => reject(e.target.error);
+  });
+}
+
+// ---------- RESET PROCESSING JOBS ----------
+// Called at service worker startup. Moves any "processing" jobs back to
+// "pending" since the native host is no longer alive to handle them.
+export async function resetProcessingJobs(platform) {
+  const jobs = await getProcessingJobs(platform);
+  if (jobs.length === 0) return 0;
+  const db = await openDB();
+  const tx = db.transaction(getStoreName(platform), "readwrite");
+  const store = tx.objectStore(getStoreName(platform));
+  await Promise.all(jobs.map(job =>
+    new Promise((resolve) => {
+      job.status = 'pending';
+      job.lastUpdated = Date.now();
+      const req = store.put(job);
+      req.onsuccess = resolve;
+      req.onerror = resolve;
+    })
+  ));
+  await new Promise((resolve) => { tx.oncomplete = () => resolve(); });
+  return jobs.length;
 }
